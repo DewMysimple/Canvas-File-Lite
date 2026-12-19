@@ -1,4 +1,5 @@
 import { Plugin, Notice } from "obsidian";
+import { renamePaths } from "./paths";
 import { Board } from "./board";
 import { statistics } from "./card";
 import type { Canvas, CanvasApp, CanvasView } from "./canvas";
@@ -43,7 +44,8 @@ class DewCanvas extends Plugin {
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       const cards = renameCards(this.prefs.cards, oldPath, file.path);
-      if (JSON.stringify(cards) !== JSON.stringify(this.prefs.cards)) this.change({ cards });
+      const paths = renamePaths(this.prefs, oldPath, file.path);
+      if (Object.keys(paths).length || JSON.stringify(cards) !== JSON.stringify(this.prefs.cards)) this.change({ ...paths, cards });
       else for (const board of this.boards.values()) {
         if (board.canvas.view.file === file) board.configureBoard();
       }
@@ -70,13 +72,17 @@ class DewCanvas extends Plugin {
 
   private readonly change = (patch: Partial<Preferences>) => {
     if (this.stopped) return;
-    const snapshot = preferences({ ...this.prefs, ...patch });
+    const changedDefault = (["createLocation", "createFolder", "defaultPath"] as const)
+      .some(k => k in patch && patch[k] !== this.prefs[k]);
+    const snapshot = preferences({ ...this.prefs, ...(changedDefault ? { lastPath: "", boardPaths: {} } : {}), ...patch });
     Object.assign(this.prefs, snapshot);
     this.saving = this.saving.then(() => this.saveData(snapshot)).catch(error => {
       console.error("DewCanvas", error);
       new Notice("DewCanvas 设置未保存，请检查仓库写入权限。");
     });
-    for (const board of this.boards.values()) board.configureBoard();
+    if (Object.keys(patch).some(k => k !== "lastPath" && k !== "boardPaths")) {
+      for (const board of this.boards.values()) board.configureBoard();
+    }
   };
 
   private attach(canvas?: Canvas) {

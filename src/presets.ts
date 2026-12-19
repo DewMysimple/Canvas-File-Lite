@@ -1,10 +1,10 @@
 import { preferences, presets, type Preferences } from "./options";
 
-type Snapshot = Omit<Preferences, "cards" | "activePreset">;
+type Snapshot = Omit<Preferences, "cards" | "activePreset" | "pathFolders" | "lastPath" | "boardPaths">;
 export interface SharedPreset { id: string; name: string; values: Snapshot }
 
 export function snapshot(prefs: Preferences): Snapshot {
-  const { cards, activePreset, ...values } = preferences(prefs);
+  const { cards, activePreset, pathFolders, lastPath, boardPaths, ...values } = preferences(prefs);
   return values;
 }
 
@@ -66,11 +66,31 @@ export async function exportPreset(item: SharedPreset) {
   if (filePath) await fs().promises.writeFile(filePath, toJSON(item), "utf8");
 }
 
-// Desktop vaults have separate storage partitions. Keep one small library per
-// Obsidian profile and access it only from the settings page, never per frame.
+// Libraries are shared within this desktop profile. Re-read under an exclusive
+// staging file to avoid silently overwriting edits made in a second window.
+export const profileDirectory = () => desktop().app.getPath("userData");
+export function updateLibrary<T>(file: string, update: () => T): T {
+  const io = fs(), temp = file + ".tmp";
+  const fd = io.openSync(temp, "wx", 0o600);
+  let closed = false;
+  try {
+    const data = update();
+    io.writeFileSync(fd, JSON.stringify(data, null, 2));
+    io.fsyncSync(fd);
+    io.closeSync(fd);
+    closed = true;
+    io.renameSync(temp, file);
+    return data;
+  } catch (e) {
+    if (!closed) io.closeSync(fd);
+    io.unlinkSync(temp);
+    throw e;
+  }
+}
+
 export class PresetLibrary {
   private readonly file: string;
-  constructor(directory = desktop().app.getPath("userData")) {
+  constructor(directory = profileDirectory()) {
     this.file = require("path").join(directory, "dewcanvas-presets.json");
   }
   read(): SharedPreset[] {
@@ -91,31 +111,20 @@ export class PresetLibrary {
   // The exclusive staging file serializes writers. Recheck the specific
   // preset under the lock so another window's changes cannot be overwritten.
   save(previous?: SharedPreset, replacement?: Pick<SharedPreset, "name" | "values">) {
-    const io = fs(), temp = this.file + ".tmp";
-    const fd = io.openSync(temp, "wx", 0o600);
-    let closed = false;
-    try {
+    let item: SharedPreset | undefined;
+    updateLibrary(this.file, () => {
       const list = this.read();
       const index = previous ? list.findIndex(p => p.id === previous.id) : list.length;
       if (previous && (index < 0 || JSON.stringify(previous) !== JSON.stringify(list[index]))) {
         throw Error("其他仓库已修改此预设，请刷新后重试。");
       }
-      let item: SharedPreset | undefined;
       if (replacement) {
         const { name, values } = decodePreset(replacement);
         item = { id: previous?.id ?? "user-" + crypto.randomUUID(), name: validName(name, list, previous?.id), values };
         list[index] = item;
       } else if (previous) list.splice(index, 1);
-      io.writeFileSync(fd, JSON.stringify(list, null, 2));
-      io.fsyncSync(fd);
-      io.closeSync(fd);
-      closed = true;
-      io.renameSync(temp, this.file);
-      return item;
-    } catch (e) {
-      if (!closed) io.closeSync(fd);
-      io.unlinkSync(temp);
-      throw e;
-    }
+      return list;
+    });
+    return item;
   }
 }

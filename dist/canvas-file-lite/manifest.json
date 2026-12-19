@@ -1,9 +1,9 @@
 {
   "id": "canvas-file-lite",
   "name": "DewCanvas",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "minAppVersion": "1.15.1",
-  "description": "自定义白板文件卡的点击操作、标题样式和正文加载方式。支持双击空白处新建笔记、跨仓库共享预设和单卡设置。",
+  "description": "自定义白板文件卡的点击操作、标题样式和正文加载方式。支持双击选择节点、批量添加文件、路径预设、跨仓库共享设置和单卡设置。",
   "author": "DewMysimple",
   "isDesktopOnly": true
 }

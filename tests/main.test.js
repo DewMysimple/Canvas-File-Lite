@@ -506,7 +506,7 @@ test("two vaults share templates but not live settings or card overrides, reject
 function creationFixture(patch={}) {
   const {installCreation}=loadModule("src/creation.ts");
   const {preferences}=loadModule("src/options.ts");
-  const prefs=preferences({createAction:"only",...patch});
+  const prefs=preferences({createType:"new",createAction:"only",...patch});
   const wrapperEl=new EventTarget(),notes=[],cards=[],opens=[];
   const folder={path:"course"},root={path:"/"};
   const app={
@@ -612,4 +612,140 @@ test("invalid destinations, closed boards and stale file creations never add a c
   x.fire();x.stop();await tick();
   assert.equal(x.notes.length,2);
   assert.equal(x.cards.length,0);
+});
+
+test("2.0 settings upgrade keeps both trigger actions and makes the new chooser the default", async () => {
+  const { plugin, calls } = await setup({ createAction: "edit", shiftAction: "open",
+    createLocation: "folder", createFolder: "Course", createEnabled: false, click: "open" });
+  const p = plugin.prefs;
+  assert.equal(p.createEnabled, false);
+  assert.equal(p.createType, "ask");
+  assert.equal(p.shiftAction, "open");
+  assert.equal(p.existingAction, "only");
+  assert.equal(p.pathMemory, "board");
+  assert.equal(p.markdownOnly, false);
+  assert.equal(calls.saved, undefined);
+  plugin.change({createType: "existing",shiftAction: "ask",existingAction:"edit",markdownOnly:true});
+  await plugin.saving;
+  const { snapshot, fromJSON, toJSON } = loadModule("src/presets.ts");
+  const {values} = fromJSON(toJSON({ name: "示例", values: snapshot(calls.saved) }));
+  assert.deepEqual([values.createType,values.shiftAction,values.existingAction,values.markdownOnly,
+    values.createAction,values.createFolder,values.click],["existing","ask","edit",true,"edit","Course","open"]);
+});
+
+test("path presets share ordered names only, reject stale writes, and never leak local mappings or history", t => {
+  const { PathLibrary, resolvePath } = loadModule("src/paths.ts");
+  const { snapshot } = loadModule("src/presets.ts");
+  const { preferences } = loadModule("src/options.ts");
+  const fs = require("fs"), dir = fs.mkdtempSync(path.join(require("os").tmpdir(),"dewcanvas-paths-"));
+  t.after(() => fs.rmSync(dir,{ recursive:true,force:true }));
+  const a = new PathLibrary(dir), b = new PathLibrary(dir);
+  const list = a.save([], [{id:"path-ab",name:"习题",path:"Secret"}, {id:"path-cd",name:"笔记"}]);
+  assert.equal(JSON.stringify(b.read()).includes("Secret"), false);
+  const pa = preferences({createLocation:"preset",defaultPath:"path-ab",lastPath:"dir:Secret",
+    pathFolders:{"path-ab":"Secret"},boardPaths:{"Secret.canvas":"dir:Secret"}});
+  const pb = preferences({pathFolders:{"path-ab":"Other"},...snapshot(pa)});
+  assert.equal(JSON.stringify(snapshot(pa)).includes("Secret"), false);
+  assert.equal(resolvePath(pa,pa.defaultPath,list),"Secret");
+  assert.equal(resolvePath(pb,pb.defaultPath,b.read()),"Other");
+  assert.throws(()=>a.save(list,[...list,{id:"path-ef",name:"  习题 "}]),/同名/);
+  const ordered = b.save(list,[list[1],{...list[0],name:"习题解析"}]);
+  assert.throws(()=>a.save(list,[]),/其他仓库/);
+  assert.equal(resolvePath(pb,"path-ab",a.read()),"Other");
+  b.save(ordered,[ordered[0]]);
+  assert.equal(resolvePath(pa,"path-ab",a.read()),undefined);
+});
+
+test("board, last and default memory are separate, follow moves, and reset after default changes", async () => {
+  const { remember, initialPath, renamePaths } = loadModule("src/paths.ts");
+  const { plugin } = await setup({createLocation:"board",pathFolders:{"path-aa":"A/Notes"}});
+  const p = plugin.prefs;
+  plugin.change(remember(p,"A/One.canvas","dir:A/Notes"));
+  assert.equal(initialPath(p,"A/One.canvas"),"dir:A/Notes");
+  assert.equal(initialPath(p,"A/Two.canvas"),"board");
+  plugin.change({pathMemory:"last"});
+  plugin.change(remember(p,"A/One.canvas","path-aa"));
+  assert.equal(initialPath(p,"A/Two.canvas"),"path-aa");
+  plugin.change({pathMemory:"default"});
+  assert.equal(initialPath(p,"A/One.canvas"),"board");
+  plugin.change(renamePaths(p,"A","B"));
+  plugin.change({pathMemory:"board"});
+  assert.equal(initialPath(p,"B/One.canvas"),"dir:B/Notes");
+  assert.equal(p.pathFolders["path-aa"],"B/Notes");
+  plugin.change({createLocation:"folder",createFolder:"Out"});
+  assert.equal(initialPath(p,"B/One.canvas"),"dir:Out");
+  assert.equal(p.lastPath,"");
+  assert.equal(Object.keys(p.boardPaths).length,0);
+});
+
+test("malformed paths never resolve, even from manually changed storage", () => {
+  const { preferences } = loadModule("src/options.ts");
+  const { resolvePath } = loadModule("src/paths.ts");
+  for (const path of ["../up","../","drive:/x","C:\\dir","//","A//B","./n","/root",".","a/.. /b",""]) {
+    const p = preferences({pathFolders:{"path-cc":path},lastPath:"dir:"+path});
+    assert.equal(p.pathFolders["path-cc"],undefined);
+    assert.equal(p.lastPath,"");
+    assert.equal(resolvePath(p,"dir:"+path,[]),undefined);
+  }
+});
+
+test("place a 10-file grid in one save, keeping order, selection, and custom dimensions", () => {
+  const {placeFiles} = loadModule("src/creation.ts");
+  const files = Array.from({length:10}, (_,i)=>({path:i+".md"}));
+  let saves=0, selections=0;
+  const canvas={selection:new Set([{}]),createFileNode:data=>data,requestSave(){saves++},
+    updateSelection(fn){selections++;fn()}};
+  const group=placeFiles(canvas,{customWidth:true,createWidth:280,customHeight:true,createHeight:160},files,{x:-33,y:17});
+  assert.equal(saves,1);
+  assert.equal(selections,1);
+  assert.equal(group.length,10);
+  assert.deepEqual([...canvas.selection].map(n=>n.file),files);
+  const xs = [...new Set(group.map(n=>n.pos.x))], ys = [...new Set(group.map(n=>n.pos.y))];
+  assert.equal(xs.length,4);
+  assert.equal(ys.length,3);
+  assert.equal((Math.min(...xs)+Math.max(...xs))/2,-33);
+  assert.equal((Math.min(...ys)+Math.max(...ys))/2,17);
+  assert.ok(xs[1]-xs[0]>280 && ys[1]-ys[0]>160);
+  assert.ok(group.every(n=>!n.save&&!n.focus&&n.position==="center"&&n.size.width===280&&n.size.height===160));
+});
+
+test("search on empty input prioritizes recent files, can filter Markdown, and distinguishes identical names", () => {
+  const {availableFiles,searchFiles}=loadModule("src/file-picker.ts");
+  const files = ["A/a.md","B/a.md","C/a.pdf","d.png"].map((path,mtime)=>({
+    path,extension:path.split(".").pop(),stat:{mtime}
+  }));
+  const matched = availableFiles(files,["Closed.md","B/a.md","A/a.md"],false);
+  assert.deepEqual(searchFiles(matched,"  ").map(f=>f.path),["B/a.md","A/a.md","d.png","C/a.pdf"]);
+  assert.deepEqual(availableFiles(files,[],true).map(f=>f.path),["B/a.md","A/a.md"]);
+});
+
+test("existing file picker: cancel, stale selections, changed boards, multiple vs single and teardown", async () => {
+  let modal;
+  class Modal {
+    open() { modal = this; }
+    close() { modal = null; this.onClose(); }
+  }
+  const {installCreation}=loadModule("src/creation.ts",{
+    require:n=>n==="obsidian"?{...ctx.require(n),Modal}:ctx.require(n)
+  });
+  const x=creationFixture({createType:"existing",existingAction:"open"});
+  x.stop();
+  const files = ["A.md","B.md"].map(path=>({path,extension:"md",stat:{mtime:10}}));
+  x.app.vault.getFiles=()=>files;
+  x.app.vault.getFileByPath=path=>files.find(f=>f.path===path);
+  x.app.workspace.getLastOpenFiles=()=>[];
+  const stop=installCreation(x.board,x.prefs,()=>true);
+  x.fire();modal.close();await tick();
+  x.fire();modal.take([files[0],{...files[1]}]);await tick();
+  x.fire();x.board.view.file={path:"another.canvas"};modal.take(files);await tick();
+  assert.equal(x.cards.length,0);
+  x.fire();modal.take([...files,files[0]]);await tick();
+  assert.equal(x.cards.length,2);
+  assert.equal(x.opens.length,0);
+  x.fire();modal.take([files[1]]);await tick();
+  assert.equal(x.opens[0].f,files[1]);
+  x.fire();stop();await tick();
+  assert.equal(modal,null);
+  assert.equal(x.cards.length,3);
+  assert.equal(x.notes.length,0);
 });

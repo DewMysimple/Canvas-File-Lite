@@ -24,7 +24,7 @@ export class Board {
   constructor(readonly canvas: Canvas, readonly prefs: Preferences,
     private readonly change: (patch: Partial<Preferences>) => void, detach: () => void) {
     this.scope();
-    this.undo.push(installCreation(canvas, prefs, () => this.enabled && !this.stopped));
+    this.undo.push(installCreation(canvas, prefs, () => this.enabled && !this.stopped, change));
     const attach = (node: CanvasNode) => {
       if (!this.cards.has(node) && isFileNode(node)) {
         this.cards.set(node, new Card(node, this));

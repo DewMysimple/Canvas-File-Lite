@@ -92,3 +92,55 @@ button.cfl-mode { width: 100%; margin: var(--size-2-1) 0; }
 .cfl-presets select { max-width: min(200px, 28vw); text-overflow: ellipsis; }
 .cfl-presets .setting-item-description { overflow-wrap: anywhere; }
 input.cfl-preset-name { width: 100%; margin-bottom: var(--size-4-4); }
+
+/* Creation controls are confined to their own Obsidian modals. */
+.modal.cfl-create {
+  position: absolute;
+  width: min(352px, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  padding: 18px;
+}
+.cfl-create .modal-title, .cfl-search .modal-title { font-size: var(--font-ui-medium); }
+.cfl-create button.cfl-action {
+  width: 100%;
+  height: auto;
+  padding: 10px;
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--radius-m);
+  justify-content: flex-start;
+  gap: 12px;
+  font-size: var(--font-ui-small);
+  text-align: left;
+}
+.cfl-action-icon, .cfl-destination > span { color: var(--text-muted); display: flex; }
+.cfl-action-body { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.cfl-create button.cfl-action:hover, .cfl-create button.cfl-action:focus,
+.cfl-file.is-selected { background: var(--background-modifier-hover); }
+.cfl-action small, .cfl-file small, .cfl-help, .cfl-empty {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.cfl-help {
+  padding-top: 12px;
+  text-align: center;
+  margin-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.cfl-destination, .cfl-search-bar, .cfl-search-footer, .cfl-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cfl-destination { margin: 3px 10px 8px; }
+.cfl-destination select, .cfl-search-bar input[type=search] { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.modal.cfl-search { width: min(620px, 94vw); }
+.cfl-search .modal-content { display: flex; flex-direction: column; gap: 10px; }
+.cfl-files { height: min(46vh, 480px); overflow-y: auto; min-height: 80px; }
+.cfl-file { cursor: pointer; border-radius: var(--radius-s); padding: 6px 10px; }
+.cfl-file > div { min-width: 0; font-size: var(--font-ui-small); }
+.cfl-file > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfl-file > input { margin: 0; flex-shrink: 0; }
+.cfl-empty { padding: 24px; text-align: center; }
+.cfl-search-footer button.cfl-review { margin-right: auto; }
+.cfl-search .cfl-help { margin-top: 0; }

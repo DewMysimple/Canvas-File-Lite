@@ -1,7 +1,8 @@
-import { App, Modal, Plugin, PluginSettingTab, Setting, SuggestModal, type TFolder } from "obsidian";
+import { App, Modal, Plugin, PluginSettingTab, Setting } from "obsidian";
+import { FolderPicker, PathManager, readPaths } from "./path-ui";
 import { presetControls } from "./preset-ui";
 import { actions, alignments, colors, defaults, doubles, kinds, labels, modes,
-  afterCreate, locations, shiftActions, ranges, targets, type Mode, type Preferences } from "./options";
+  afterCreate, creationTypes, memories, locations, shiftActions, ranges, targets, type Mode, type Preferences } from "./options";
 
 export class CardModeModal extends Modal {
   constructor(app: App, private readonly filename: string, private readonly inherited: Mode,
@@ -19,18 +20,6 @@ export class CardModeModal extends Modal {
     row("跟随文件类型 · " + modes[this.inherited]);
     for (const mode of Object.keys(modes) as Mode[]) row(modes[mode], mode);
   }
-}
-
-class FolderPicker extends SuggestModal<TFolder> {
-  constructor(app: App, private readonly choose: (path: string) => void) {
-    super(app);
-    this.setPlaceholder("搜索仓库内的文件夹…");
-  }
-  getSuggestions(query: string) {
-    return this.app.vault.getAllFolders(true).filter(f => f.path.toLowerCase().includes(query.trim().toLowerCase()));
-  }
-  renderSuggestion(folder: TFolder, el: HTMLElement) { el.setText(folder.path === "/" ? "/（仓库根目录）" : folder.path); }
-  onChooseSuggestion(folder: TFolder) { this.choose(folder.path); }
 }
 
 const pages = ["交互", "显示", "外观", "性能", "范围", "新建"] as const;
@@ -119,8 +108,10 @@ export class CardSettingsTab extends PluginSettingTab {
         toggle("stats", "显示实时渲染统计", "在白板左下角显示文件卡、正文和编辑器数量。");
         break;
       case "新建":
-        toggle("createEnabled", "双击空白处新建文件", "使用原生的未命名笔记，关闭后恢复白板原有操作。", true);
+        toggle("createEnabled", "启用双击空白处创建节点", "关闭后恢复白板原有操作。", true);
         if (!v.createEnabled) break;
+        dropdown("createType", "双击创建的节点类型", creationTypes, "每次询问时，在双击位置附近选择操作。", true);
+        dropdown("shiftAction", "Shift + 双击", shiftActions, "", true);
         dropdown("createLocation", "新建文件存放位置", locations,
           v.createLocation === "native" ? "跟随「文件与链接」中的新建笔记存放位置。" : "", true);
         if (v.createLocation === "folder") {
@@ -129,11 +120,27 @@ export class CardSettingsTab extends PluginSettingTab {
             .addButton(b => b.setButtonText("选择文件夹…").onClick(() =>
               new FolderPicker(this.app, createFolder => patch({ createFolder }, true)).open()));
         }
-        dropdown("createAction", "创建后的操作", afterCreate, "已有卡片的单击和双击行为保持不变。", true);
-        if (v.createAction === "open" || v.shiftAction === "open") {
+        if (v.createLocation === "preset") {
+          const list = readPaths();
+          const path = v.pathFolders[v.defaultPath];
+          const current = list.find(item => item.id === v.defaultPath);
+          row("默认路径预设", current && path ? path : "请在「管理路径预设」中指定当前仓库的文件夹。")
+            .addDropdown(d => {
+              d.addOption("", "选择预设…");
+              for (const item of list) d.addOption(item.id, item.name);
+              d.setValue(current?.id ?? "").onChange(defaultPath => patch({ defaultPath }, true));
+            });
+        }
+        dropdown("pathMemory", "路径选择记忆方式", memories, "只在新建成功后记忆。更换默认存放位置会重置路径记忆。");
+        row("管理路径预设", "本机共享名称和顺序，文件夹按仓库设置。").addButton(b =>
+          b.setButtonText("管理…").onClick(() => new PathManager(this.app, v, data => patch(data, true)).open()));
+        dropdown("createAction", "新建文件后", afterCreate, "自动使用原生未命名笔记。", true);
+        dropdown("existingAction", "添加已有文件后", afterCreate,
+          "单个 Markdown 文件可在卡内编辑。多选时仅添加卡片并按网格排列。", true);
+        if (v.createAction === "open" || v.shiftAction === "open" || v.existingAction === "open") {
           dropdown("createTarget", "打开文件的位置", { ...targets, split: "右侧分屏" });
         }
-        dropdown("shiftAction", "Shift + 双击", shiftActions, "", true);
+        toggle("markdownOnly", "仅搜索 Markdown 文件", "关闭后也可搜索 PDF、图片及其他附件。");
         toggle("customWidth", "自定义卡片宽度", "关闭时跟随原生宽度。", true);
         if (v.customWidth) slider("createWidth", "卡片宽度", " px");
         toggle("customHeight", "自定义卡片高度", "关闭时跟随原生高度。", true);
@@ -162,7 +169,7 @@ export class CardSettingsTab extends PluginSettingTab {
         new Setting(modal.contentEl).addButton(b => b.setButtonText("取消").onClick(() => modal.close()))
           .addButton(b => b.setButtonText("恢复默认").setWarning().onClick(() => {
             modal.close();
-            patch({ ...defaults, cards: {} }, true);
+            patch({ ...defaults, pathFolders: v.pathFolders, cards: {} }, true);
           }));
         modal.open();
       }));

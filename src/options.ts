@@ -6,10 +6,13 @@ export const actions = { select: "仅选中", open: "跳转文件", edit: "在�
 export const doubles = { none: "无操作", open: actions.open, edit: actions.edit, preview: actions.preview };
 export const labels = { open: actions.open, edit: actions.edit, select: actions.select };
 export const targets = { current: "当前标签页", tab: "新标签页", split: "左右分屏", window: "新窗口" };
-export const locations = { native: "跟随 Obsidian", folder: "指定文件夹", board: "白板所在文件夹" };
+export const locations = { native: "跟随 Obsidian", folder: "指定文件夹", board: "白板所在文件夹",
+  preset: "使用路径预设", ask: "每次询问存放位置" };
+export const creationTypes = { ask: "每次询问", text: "文本节点", new: "新建文件", existing: "添加已有文件" };
+export const memories = { board: "按白板分别记忆", last: "记住上次选择", default: "始终使用默认路径" };
 export const afterCreate = { edit: "在卡片内编辑", open: "打开文件", only: "仅创建卡片" };
 export const shiftActions = {
-  text: "创建原生文本卡片", edit: "新建并在卡片内编辑", open: "新建并打开文件",
+  ...creationTypes, edit: "新建并在卡片内编辑", open: "新建并打开文件",
   only: "仅创建文件卡片", none: "无操作"
 };
 export const alignments = { left: "左对齐", center: "居中", right: "右对齐" };
@@ -52,6 +55,14 @@ export interface Preferences extends Record<Kind, Mode> {
   cards: Record<string, Mode>;
   activePreset: string;
   createEnabled: boolean;
+  createType: keyof typeof creationTypes;
+  existingAction: keyof typeof afterCreate;
+  markdownOnly: boolean;
+  pathMemory: keyof typeof memories;
+  defaultPath: string;
+  pathFolders: Record<string, string>;
+  lastPath: string;
+  boardPaths: Record<string, string>;
   createLocation: keyof typeof locations;
   createFolder: string;
   createAction: keyof typeof afterCreate;
@@ -72,6 +83,8 @@ export const defaults: Readonly<Preferences> = {
   icon: false, path: false, offscreen: true, limit: 0, releaseDelay: 0,
   pause: true, resumeDelay: 250, stats: false, folders: "", excluded: "", cards: {},
   activePreset: "", createEnabled: true, createLocation: "native", createFolder: "",
+  createType: "ask", existingAction: "only", markdownOnly: false, pathMemory: "board",
+  pathFolders: {}, boardPaths: {}, defaultPath: "", lastPath: "",
   createAction: "open", createTarget: "tab", shiftAction: "text",
   customWidth: false, customHeight: false, createWidth: 400, createHeight: 200
 };
@@ -84,12 +97,19 @@ export const ranges = {
 const choices = {
   click: actions, doubleClick: doubles, labelClick: labels, target: targets,
   align: alignments, color: colors, markdown: modes, image: modes, pdf: modes, other: modes,
+  createType: creationTypes, existingAction: afterCreate, pathMemory: memories,
   createLocation: locations, createAction: afterCreate, createTarget: targets, shiftAction: shiftActions
 };
 const has = (object: object, value: string) => Object.prototype.hasOwnProperty.call(object, value);
 
+export const isPathId = (id: string) => /^path-[a-f0-9-]+$/.test(id);
+export const validFolder = (path: string) => path === "/" || !!path && !/[\\:*?"<>|\x00-\x1f]/.test(path) &&
+  path.split("/").every(part => part && part !== "." && part !== ".." && !/[ .]$/.test(part));
+export const validChoice = (id: string) => id === "native" || id === "board" || isPathId(id) ||
+  id.startsWith("dir:") && validFolder(id.slice(4));
+
 export function preferences(raw?: unknown): Preferences {
-  const prefs: Preferences = { ...defaults, cards: {} };
+  const prefs: Preferences = { ...defaults, cards: {}, pathFolders: {}, boardPaths: {} };
   if (!raw || typeof raw !== "object") return prefs;
   for (const key of Object.keys(defaults) as (keyof Preferences)[]) {
     const value = (raw as Record<string, unknown>)[key];
@@ -99,10 +119,18 @@ export function preferences(raw?: unknown): Preferences {
       const [min, max] = ranges[key as keyof typeof ranges];
       Object.assign(prefs, { [key]: Math.max(min, Math.min(max, Math.round(value))) });
     } else if (typeof value === "string") {
-      if (key === "excluded" || key === "folders" || key === "activePreset" || key === "createFolder" ||
+      if (key === "defaultPath" && (!value || isPathId(value)) ||
+          key === "lastPath" && validChoice(value) ||
+          key === "excluded" || key === "folders" || key === "activePreset" || key === "createFolder" ||
           key === "customColor" && /^#[a-f0-9]{6}$/i.test(value) ||
           has(choices, key) && has(choices[key as keyof typeof choices], value)) {
         Object.assign(prefs, { [key]: value });
+      }
+    } else if ((key === "pathFolders" || key === "boardPaths") && value && typeof value === "object") {
+      for (const [id, path] of Object.entries(value)) {
+        if (typeof path !== "string") continue;
+        if (key === "pathFolders" && isPathId(id) && validFolder(path)) prefs.pathFolders[id] = path;
+        if (key === "boardPaths" && id.endsWith(".canvas") && validChoice(path)) prefs.boardPaths[id] = path;
       }
     } else if (key === "cards" && value && typeof value === "object") {
       for (const [id, mode] of Object.entries(value)) {

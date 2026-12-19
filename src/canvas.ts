@@ -30,7 +30,13 @@ export interface Canvas {
   wrapperEl?: HTMLElement;
   config?: { defaultFileNodeDimensions: { width: number; height: number } };
   posFromEvt?(event: MouseEvent): { x: number; y: number };
+  createTextNode?(options: { pos: { x: number; y: number }; position: "center" }): CanvasNode;
+  requestSave?(): void;
+  updateSelection?(change: () => void): void;
+  getFilePathToStore?(file: TFile): string | null;
   createFileNode?(options: {
+    save?: boolean;
+    focus?: boolean;
     file: TFile;
     pos: { x: number; y: number };
     position: "center";
