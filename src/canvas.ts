@@ -1,4 +1,4 @@
-import type { App, Menu, TFile, View, WorkspaceLeaf } from "obsidian";
+import type { App, Menu, PaneType, TFile, View, WorkspaceLeaf } from "obsidian";
 
 // Only the Canvas internals used by the plugin. Obsidian's public types do
 // not describe these views. Check the live instance before wrapping methods.
@@ -27,6 +27,16 @@ export interface CanvasView extends View {
 }
 
 export interface Canvas {
+  wrapperEl?: HTMLElement;
+  scale: number;
+  isDragging?: boolean;
+  viewportChanged?: boolean;
+  virtualize(): void;
+  getViewportNodes?(): CanvasNode[];
+  setDragging(dragging: boolean): void;
+  markViewportChanged(): void;
+  unload(): void;
+  removeNode(node: CanvasNode): void;
   nodes: Map<string, CanvasNode>;
   view: CanvasView;
   readonly: boolean;
@@ -62,6 +72,9 @@ interface MarkdownEmbed extends NonNullable<CanvasNode["child"]> {
 }
 
 export interface FileNode extends CanvasNode {
+  id: string;
+  placeholderEl?: HTMLElement;
+  isAttached?: boolean;
   app: CanvasApp;
   canvas: Canvas;
   filePath: string;
@@ -73,7 +86,7 @@ export interface FileNode extends CanvasNode {
   isEditing: boolean;
   initialized: boolean;
   destroyed: boolean;
-  openInLeaf?(newLeaf: boolean): Promise<void>;
+  openInLeaf?(newLeaf: boolean | PaneType): Promise<void>;
   setFilePath(path: string, subpath: string): void;
   render(): void;
   unmountContent(): void;

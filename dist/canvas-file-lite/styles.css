@@ -1,16 +1,91 @@
-/* 保留原生文件标签，缩小白板时也能从标签跳转。 */
-.canvas-wrapper .canvas-node.cfl-title > .canvas-node-label {
-  display: block;
+/* Scope all card rules to managed file nodes. */
+.canvas-wrapper .canvas-node.cfl-managed > .canvas-node-label { display: block; }
+.canvas-wrapper[data-cfl-label="hidden"] .canvas-node.cfl-managed > .canvas-node-label { display: none; }
+.canvas-wrapper[data-cfl-label="open"] .cfl-managed > .canvas-node-label,
+.canvas-wrapper[data-cfl-click="open"] .cfl-managed:not(.is-editing) > .canvas-node-container:not(:active),
+.canvas-wrapper[data-cfl-click="preview"] .cfl-title > .canvas-node-container:not(:active) {
   cursor: pointer;
 }
-.canvas-wrapper .canvas-node.cfl-title > .canvas-node-label:hover {
+.canvas-wrapper[data-cfl-label="edit"] .cfl-managed > .canvas-node-label,
+.canvas-wrapper[data-cfl-click="edit"] .cfl-title > .canvas-node-container:not(:active) {
+  cursor: text;
+}
+.canvas-wrapper[data-cfl-label="open"] .canvas-node.cfl-managed > .canvas-node-label:hover {
   color: var(--text-accent);
   text-decoration: underline;
 }
-/* 卡片中央仍使用原生占位元素。 */
 .canvas-node.cfl-title > .canvas-node-container > .canvas-node-placeholder {
-  font-size: clamp(16px, calc(var(--canvas-node-width, 400px) * 0.08), 32px);
+  font-size: var(--cfl-font-size, clamp(16px, calc(var(--canvas-node-width, 400px) * 0.08), 32px));
+  font-weight: var(--cfl-weight, var(--font-semibold));
+  text-align: var(--cfl-align, center);
   padding: min(6%, 24px);
-  text-wrap: balance;
   line-height: 1.35;
+  flex-direction: column;
+  gap: .3em;
+  align-items: stretch;
 }
+.cfl-title .cfl-name {
+  text-wrap: balance;
+  color: var(--cfl-color, inherit);
+  overflow: hidden;
+  flex-shrink: 0;
+  max-height: 100%;
+}
+.canvas-wrapper[data-cfl-card-color] .cfl-title.is-themed .cfl-name { color: var(--canvas-color); }
+.canvas-wrapper[data-cfl-ellipsis] .cfl-title .cfl-name, .cfl-title .cfl-path {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cfl-title .cfl-icon { color: var(--text-muted); line-height: 1; --icon-size: 1em; }
+.cfl-title .cfl-path, .cfl-title .cfl-summary {
+  color: var(--text-muted);
+  font-size: clamp(12px, .65em, 18px);
+  font-weight: var(--font-normal);
+}
+.cfl-title .cfl-summary {
+  line-height: 1.55;
+  overflow: hidden;
+  text-align: start;
+  text-wrap: pretty;
+}
+.canvas-wrapper > .cfl-stats {
+  position: absolute;
+  bottom: var(--size-4-3);
+  left: var(--size-4-3);
+  max-width: 90%;
+  padding: var(--size-4-2) var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-muted);
+  border-radius: var(--radius-m);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 10;
+}
+.cfl-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: var(--size-4-2) 0 var(--size-4-4);
+  padding: 4px;
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+}
+.cfl-tabs button {
+  flex: 1;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0 10px;
+}
+.cfl-tabs button:hover { color: var(--text-normal); }
+.cfl-tabs button[aria-pressed="true"] {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+  box-shadow: var(--input-shadow);
+}
+.cfl-filename { color: var(--text-muted); overflow-wrap: anywhere; }
+button.cfl-mode { width: 100%; margin: var(--size-2-1) 0; }

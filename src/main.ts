@@ -1,20 +1,26 @@
 import { Plugin, Notice } from "obsidian";
-import { Card, counts } from "./card";
-import { isFileNode, type Canvas, type CanvasApp, type CanvasNode, type CanvasView } from "./canvas";
+import { Board } from "./board";
+import { statistics } from "./card";
+import type { Canvas, CanvasApp, CanvasView } from "./canvas";
+import { CardSettingsTab } from "./settings";
+import { preferences, presets, preset, renameCards, type Preferences } from "./options";
 import { wrap, type Undo } from "./wrap";
 
 class CanvasFileLite extends Plugin {
   private stopped = false;
-  private boards!: WeakMap<Canvas, { cards: WeakMap<CanvasNode, Card>; undo: Undo[] }>;
-  private undo!: Undo[];
+  private readonly boards = new Map<Canvas, Board>();
+  private readonly undo: Undo[] = [];
+  private readonly prefs = preferences();
+  private saving = Promise.resolve();
 
-  onload() {
+  async onload() {
     this.stopped = false;
-    this.boards = new WeakMap();
-    this.undo = [];
+    const data = await this.loadData();
+    if (this.stopped) return;
+    Object.assign(this.prefs, preferences(data));
+    this.addSettingTab(new CardSettingsTab(this, this.prefs, this.change));
     const registry = (this.app as CanvasApp).viewRegistry;
     const plugin = this;
-    // Catch newly constructed boards before setViewData imports any nodes.
     if (typeof registry?.getViewCreatorByType === "function") {
       wrap(registry, "getViewCreatorByType", next => function (this: typeof registry, type, ...args) {
         const create = next.call(this, type, ...args);
@@ -32,48 +38,62 @@ class CanvasFileLite extends Plugin {
     scan();
     this.registerEvent(this.app.workspace.on("layout-change", scan));
     this.app.workspace.onLayoutReady(scan);
+    this.registerEvent(this.app.vault.on("modify", file => {
+      for (const board of this.boards.values()) board.modified(file);
+    }));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      const cards = renameCards(this.prefs.cards, oldPath, file.path);
+      if (JSON.stringify(cards) !== JSON.stringify(this.prefs.cards)) this.change({ cards });
+      else for (const board of this.boards.values()) {
+        if (board.canvas.view.file === file) board.configureBoard();
+      }
+    }));
     this.addCommand({
       id: "inspect", name: "查看当前白板加载统计",
       checkCallback: checking => {
         const canvas = (this.app.workspace.activeLeaf?.view as CanvasView | undefined)?.canvas;
         if (!canvas?.nodes) return false;
-        if (!checking) {
-          const s = counts(canvas);
-          new Notice("文件 " + s.files + "　仅标题 " + s.titles + "　正文视图 " + s.bodies +
-            "　编辑中 " + s.editing + "　文本 " + s.texts, 7500);
-        }
+        if (!checking) new Notice(statistics(canvas), 7500);
         return true;
       }
     });
+    for (const key of Object.keys(presets) as (keyof typeof presets)[]) {
+      this.addCommand({
+        id: "preset-" + key, name: "切换预设 · " + presets[key].name,
+        callback: () => {
+          this.change(preset(key));
+          new Notice("Canvas File Lite · " + presets[key].name);
+        }
+      });
+    }
   }
+
+  private readonly change = (patch: Partial<Preferences>) => {
+    if (this.stopped) return;
+    const snapshot = preferences({ ...this.prefs, ...patch });
+    Object.assign(this.prefs, snapshot);
+    this.saving = this.saving.then(() => this.saveData(snapshot)).catch(error => {
+      console.error("Canvas File Lite", error);
+      new Notice("Canvas File Lite 设置未保存，请检查仓库写入权限。");
+    });
+    for (const board of this.boards.values()) board.configureBoard();
+  };
 
   private attach(canvas?: Canvas) {
     if (this.stopped || !canvas?.nodes || this.boards.has(canvas) ||
         typeof canvas.addNode !== "function") return;
-    const cards = new WeakMap<CanvasNode, Card>(), undo: Undo[] = [];
-    this.boards.set(canvas, { cards, undo });
-    const attachNode = (node: CanvasNode) => {
-      if (!cards.has(node) && isFileNode(node)) cards.set(node, new Card(node));
-    };
-    wrap(canvas, "addNode", next => function (this: Canvas, node, ...args) {
-      const result = next.call(this, node, ...args);
-      attachNode(node);
-      return result;
-    }, undo);
-    for (const node of canvas.nodes.values()) attachNode(node);
+    this.boards.set(canvas, new Board(canvas, this.prefs, this.change, () => {
+      this.boards.get(canvas)?.restore();
+      this.boards.delete(canvas);
+    }));
   }
 
   onunload() {
     this.stopped = true;
     this.undo.reverse().forEach(fn => fn());
-    for (const leaf of this.app.workspace.getLeavesOfType("canvas")) {
-      const canvas = (leaf.view as CanvasView).canvas;
-      if (!canvas) continue;
-      const state = this.boards.get(canvas);
-      if (!state) continue;
-      state.undo.reverse().forEach(fn => fn());
-      for (const node of canvas.nodes.values()) state.cards.get(node)?.restore();
-    }
+    this.undo.length = 0;
+    for (const board of this.boards.values()) board.restore();
+    this.boards.clear();
   }
 }
 

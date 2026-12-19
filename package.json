@@ -1,6 +1,6 @@
 {
   "name": "canvas-file-lite",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Lightweight Markdown file cards for Obsidian Canvas with clickable titles and on-demand editing.",
   "license": "UNLICENSED",
