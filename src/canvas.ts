@@ -28,6 +28,14 @@ export interface CanvasView extends View {
 
 export interface Canvas {
   wrapperEl?: HTMLElement;
+  config?: { defaultFileNodeDimensions: { width: number; height: number } };
+  posFromEvt?(event: MouseEvent): { x: number; y: number };
+  createFileNode?(options: {
+    file: TFile;
+    pos: { x: number; y: number };
+    position: "center";
+    size?: { width: number; height: number };
+  }): FileNode;
   scale: number;
   isDragging?: boolean;
   viewportChanged?: boolean;
@@ -72,6 +80,7 @@ interface MarkdownEmbed extends NonNullable<CanvasNode["child"]> {
 }
 
 export interface FileNode extends CanvasNode {
+  attach?(): void;
   id: string;
   placeholderEl?: HTMLElement;
   isAttached?: boolean;

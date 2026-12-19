@@ -257,7 +257,7 @@ export class Card {
       nativeStart.call(n);
     } catch (error) {
       if (this.pending === ticket && !n.destroyed) {
-        console.error("Canvas File Lite", error);
+        console.error("DewCanvas", error);
         new Notice("无法打开白板笔记，请在标签页中打开文件。");
       }
     } finally {

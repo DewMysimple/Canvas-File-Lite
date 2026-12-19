@@ -1,24 +1,28 @@
 {
   "name": "canvas-file-lite",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Lightweight Markdown file cards for Obsidian Canvas with clickable titles and on-demand editing.",
+  "description": "DewCanvas for Obsidian. Lightweight file cards, shared presets and quick note creation.",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DewMysimple/Canvas-File-Lite.git"
+    "url": "git+https://github.com/DewMysimple/DewCanvas.git"
   },
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/main.test.js",
     "build": "npm run typecheck && node esbuild.config.mjs production",
-    "verify": "npm test && npm run build && node --test tests/release.test.mjs"
+    "verify": "npm test && npm run build && node --test tests/release.test.mjs tests/sync.test.mjs",
+    "sync": "node scripts/sync.mjs --all",
+    "sync:check": "node scripts/sync.mjs --check",
+    "release": "npm run verify && npm run sync && npm run sync:check"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
+    "@types/node": "22.20.8",
     "esbuild": "0.27.7",
     "fflate": "0.8.2",
     "obsidian": "1.10.3",

@@ -6,6 +6,12 @@ export const actions = { select: "仅选中", open: "跳转文件", edit: "在�
 export const doubles = { none: "无操作", open: actions.open, edit: actions.edit, preview: actions.preview };
 export const labels = { open: actions.open, edit: actions.edit, select: actions.select };
 export const targets = { current: "当前标签页", tab: "新标签页", split: "左右分屏", window: "新窗口" };
+export const locations = { native: "跟随 Obsidian", folder: "指定文件夹", board: "白板所在文件夹" };
+export const afterCreate = { edit: "在卡片内编辑", open: "打开文件", only: "仅创建卡片" };
+export const shiftActions = {
+  text: "创建原生文本卡片", edit: "新建并在卡片内编辑", open: "新建并打开文件",
+  only: "仅创建文件卡片", none: "无操作"
+};
 export const alignments = { left: "左对齐", center: "居中", right: "右对齐" };
 export const colors = { theme: "跟随主题", card: "跟随卡片", custom: "自定义" };
 export const kinds = { markdown: "Markdown", image: "图片", pdf: "PDF", other: "其他附件" };
@@ -44,6 +50,17 @@ export interface Preferences extends Record<Kind, Mode> {
   folders: string;
   excluded: string;
   cards: Record<string, Mode>;
+  activePreset: string;
+  createEnabled: boolean;
+  createLocation: keyof typeof locations;
+  createFolder: string;
+  createAction: keyof typeof afterCreate;
+  createTarget: keyof typeof targets;
+  shiftAction: keyof typeof shiftActions;
+  customWidth: boolean;
+  customHeight: boolean;
+  createWidth: number;
+  createHeight: number;
 }
 
 export const defaults: Readonly<Preferences> = {
@@ -53,17 +70,21 @@ export const defaults: Readonly<Preferences> = {
   label: true, title: true, extension: false, autoSize: true, fontSize: 24,
   align: "center", bold: true, color: "theme", customColor: "#7c5cbb", wrap: true,
   icon: false, path: false, offscreen: true, limit: 0, releaseDelay: 0,
-  pause: true, resumeDelay: 250, stats: false, folders: "", excluded: "", cards: {}
+  pause: true, resumeDelay: 250, stats: false, folders: "", excluded: "", cards: {},
+  activePreset: "", createEnabled: true, createLocation: "native", createFolder: "",
+  createAction: "open", createTarget: "tab", shiftAction: "text",
+  customWidth: false, customHeight: false, createWidth: 400, createHeight: 200
 };
 
 export const ranges = {
   hoverDelay: [100, 2000, 50], length: [20, 1000, 10], threshold: [10, 300, 5],
   fontSize: [10, 72, 1], limit: [0, 100, 1], releaseDelay: [0, 5000, 50],
-  resumeDelay: [0, 2000, 50]
+  resumeDelay: [0, 2000, 50], createWidth: [100, 2000, 10], createHeight: [60, 2000, 10]
 } as const;
 const choices = {
   click: actions, doubleClick: doubles, labelClick: labels, target: targets,
-  align: alignments, color: colors, markdown: modes, image: modes, pdf: modes, other: modes
+  align: alignments, color: colors, markdown: modes, image: modes, pdf: modes, other: modes,
+  createLocation: locations, createAction: afterCreate, createTarget: targets, shiftAction: shiftActions
 };
 const has = (object: object, value: string) => Object.prototype.hasOwnProperty.call(object, value);
 
@@ -78,7 +99,7 @@ export function preferences(raw?: unknown): Preferences {
       const [min, max] = ranges[key as keyof typeof ranges];
       Object.assign(prefs, { [key]: Math.max(min, Math.min(max, Math.round(value))) });
     } else if (typeof value === "string") {
-      if (key === "excluded" || key === "folders" ||
+      if (key === "excluded" || key === "folders" || key === "activePreset" || key === "createFolder" ||
           key === "customColor" && /^#[a-f0-9]{6}$/i.test(value) ||
           has(choices, key) && has(choices[key as keyof typeof choices], value)) {
         Object.assign(prefs, { [key]: value });
@@ -103,7 +124,7 @@ export const presets = {
 export function preset(key: keyof typeof presets): Partial<Preferences> {
   const { name, ...behavior } = presets[key];
   const native = key === "native";
-  return { ...behavior, labelClick: "open", doubleClick: "edit",
+  return { ...behavior, activePreset: key, labelClick: "open", doubleClick: "edit",
     offscreen: !native, pause: !native, limit: key === "fast" ? 1 : 0, releaseDelay: 0 };
 }
 

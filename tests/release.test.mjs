@@ -21,7 +21,7 @@ test("plugin ID and version agree across manifest, package and lockfile", () => 
 });
 
 test("install directory and ZIP contain only the matching production files", () => {
-  const zip = unzipSync(read(`${dir}-v${version}.zip`));
+  const zip = unzipSync(read(`dist/DewCanvas-v${version}.zip`));
   assert.deepEqual(Object.keys(zip).sort(), names.map(name => `${id}/${name}`));
   assert.deepEqual(readdirSync(join(root, dir)).sort(), names);
   for (const name of names) {
@@ -32,7 +32,7 @@ test("install directory and ZIP contain only the matching production files", () 
   }
   const result = buildSync({
     absWorkingDir: root, entryPoints: ["src/main.ts"], bundle: true,
-    external: ["obsidian"], format: "cjs", target: "es2020", write: false,
+    external: ["obsidian", "electron", "fs", "path"], format: "cjs", target: "es2020", write: false,
   });
   assert.equal(read(`${dir}/main.js`).toString(), result.outputFiles[0].text);
 });

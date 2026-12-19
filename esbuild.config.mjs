@@ -36,7 +36,7 @@ const options = {
   absWorkingDir: projectRoot,
   entryPoints: ["src/main.ts"],
   bundle: true,
-  external: ["obsidian"],
+  external: ["obsidian", "electron", "fs", "path"],
   format: "cjs",
   target: "es2020",
   outfile: join(pluginDirectory, "main.js"),

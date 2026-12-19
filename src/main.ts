@@ -6,7 +6,7 @@ import { CardSettingsTab } from "./settings";
 import { preferences, presets, preset, renameCards, type Preferences } from "./options";
 import { wrap, type Undo } from "./wrap";
 
-class CanvasFileLite extends Plugin {
+class DewCanvas extends Plugin {
   private stopped = false;
   private readonly boards = new Map<Canvas, Board>();
   private readonly undo: Undo[] = [];
@@ -62,7 +62,7 @@ class CanvasFileLite extends Plugin {
         id: "preset-" + key, name: "切换预设 · " + presets[key].name,
         callback: () => {
           this.change(preset(key));
-          new Notice("Canvas File Lite · " + presets[key].name);
+          new Notice("DewCanvas · " + presets[key].name);
         }
       });
     }
@@ -73,8 +73,8 @@ class CanvasFileLite extends Plugin {
     const snapshot = preferences({ ...this.prefs, ...patch });
     Object.assign(this.prefs, snapshot);
     this.saving = this.saving.then(() => this.saveData(snapshot)).catch(error => {
-      console.error("Canvas File Lite", error);
-      new Notice("Canvas File Lite 设置未保存，请检查仓库写入权限。");
+      console.error("DewCanvas", error);
+      new Notice("DewCanvas 设置未保存，请检查仓库写入权限。");
     });
     for (const board of this.boards.values()) board.configureBoard();
   };
@@ -97,4 +97,4 @@ class CanvasFileLite extends Plugin {
   }
 }
 
-export = CanvasFileLite;
+export = DewCanvas;

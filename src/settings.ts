@@ -1,6 +1,7 @@
-import { App, Modal, Plugin, PluginSettingTab, Setting } from "obsidian";
-import { actions, alignments, colors, defaults, doubles, kinds, labels, modes, preset,
-  presets, ranges, targets, type Mode, type Preferences } from "./options";
+import { App, Modal, Plugin, PluginSettingTab, Setting, SuggestModal, type TFolder } from "obsidian";
+import { presetControls } from "./preset-ui";
+import { actions, alignments, colors, defaults, doubles, kinds, labels, modes,
+  afterCreate, locations, shiftActions, ranges, targets, type Mode, type Preferences } from "./options";
 
 export class CardModeModal extends Modal {
   constructor(app: App, private readonly filename: string, private readonly inherited: Mode,
@@ -20,7 +21,19 @@ export class CardModeModal extends Modal {
   }
 }
 
-const pages = ["交互", "显示", "外观", "性能", "范围"] as const;
+class FolderPicker extends SuggestModal<TFolder> {
+  constructor(app: App, private readonly choose: (path: string) => void) {
+    super(app);
+    this.setPlaceholder("搜索仓库内的文件夹…");
+  }
+  getSuggestions(query: string) {
+    return this.app.vault.getAllFolders(true).filter(f => f.path.toLowerCase().includes(query.trim().toLowerCase()));
+  }
+  renderSuggestion(folder: TFolder, el: HTMLElement) { el.setText(folder.path === "/" ? "/（仓库根目录）" : folder.path); }
+  onChooseSuggestion(folder: TFolder) { this.choose(folder.path); }
+}
+
+const pages = ["交互", "显示", "外观", "性能", "范围", "新建"] as const;
 type Page = typeof pages[number];
 type ToggleKey = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences];
 
@@ -37,6 +50,7 @@ export class CardSettingsTab extends PluginSettingTab {
     const patch = (values: Partial<Preferences>, refresh = false) => {
       this.change(values);
       if (refresh) this.display();
+      else describe();
     };
     const row = (name: string, desc = "") => new Setting(root).setName(name).setDesc(desc);
     const dropdown = (key: keyof Preferences, name: string, options: Record<string, string>,
@@ -56,12 +70,7 @@ export class CardSettingsTab extends PluginSettingTab {
       }));
     };
 
-    const presetRow = row("快速切换", "预设调整 Markdown 卡片的交互和加载策略，保留外观、范围及单卡设置。");
-    presetRow.addDropdown(d => {
-      d.addOption("", "应用预设…");
-      for (const [id, item] of Object.entries(presets)) d.addOption(id, item.name);
-      d.setValue("").onChange(key => { if (key) patch(preset(key as keyof typeof presets), true); });
-    });
+    const describe = presetControls(this.app, row("快速切换"), v, data => patch(data, true), () => this.display());
     const nav = root.createDiv("cfl-tabs");
     for (const page of pages) {
       const button = nav.createEl("button", { text: page });
@@ -109,6 +118,27 @@ export class CardSettingsTab extends PluginSettingTab {
         if (v.pause) slider("resumeDelay", "停止移动后延迟恢复", " 毫秒");
         toggle("stats", "显示实时渲染统计", "在白板左下角显示文件卡、正文和编辑器数量。");
         break;
+      case "新建":
+        toggle("createEnabled", "双击空白处新建文件", "使用原生的未命名笔记，关闭后恢复白板原有操作。", true);
+        if (!v.createEnabled) break;
+        dropdown("createLocation", "新建文件存放位置", locations,
+          v.createLocation === "native" ? "跟随「文件与链接」中的新建笔记存放位置。" : "", true);
+        if (v.createLocation === "folder") {
+          const missing = v.createFolder !== "/" && !this.app.vault.getFolderByPath(v.createFolder);
+          row("指定文件夹", v.createFolder ? v.createFolder + (missing ? "（未找到，请重新选择）" : "") : "请先选择当前仓库中的文件夹。")
+            .addButton(b => b.setButtonText("选择文件夹…").onClick(() =>
+              new FolderPicker(this.app, createFolder => patch({ createFolder }, true)).open()));
+        }
+        dropdown("createAction", "创建后的操作", afterCreate, "已有卡片的单击和双击行为保持不变。", true);
+        if (v.createAction === "open" || v.shiftAction === "open") {
+          dropdown("createTarget", "打开文件的位置", { ...targets, split: "右侧分屏" });
+        }
+        dropdown("shiftAction", "Shift + 双击", shiftActions, "", true);
+        toggle("customWidth", "自定义卡片宽度", "关闭时跟随原生宽度。", true);
+        if (v.customWidth) slider("createWidth", "卡片宽度", " px");
+        toggle("customHeight", "自定义卡片高度", "关闭时跟随原生高度。", true);
+        if (v.customHeight) slider("createHeight", "卡片高度", " px");
+        break;
       case "范围":
         for (const key of ["folders", "excluded"] as const) {
           const folders = key === "folders";
@@ -127,8 +157,8 @@ export class CardSettingsTab extends PluginSettingTab {
     row("恢复默认设置", "重置所有选项，包括单张卡片的设置。").addButton(button =>
       button.setButtonText("恢复默认").onClick(() => {
         const modal = new Modal(this.app);
-        modal.setTitle("恢复 Canvas File Lite 默认设置？");
-        modal.contentEl.createEl("p", { text: "将清除自定义选项和单卡设置。笔记及白板文件不受影响。" });
+        modal.setTitle("恢复 DewCanvas 默认设置？");
+        modal.contentEl.createEl("p", { text: "将重置当前仓库的选项和单卡设置。共享预设、笔记及白板文件不受影响。" });
         new Setting(modal.contentEl).addButton(b => b.setButtonText("取消").onClick(() => modal.close()))
           .addButton(b => b.setButtonText("恢复默认").setWarning().onClick(() => {
             modal.close();

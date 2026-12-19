@@ -89,3 +89,6 @@
 }
 .cfl-filename { color: var(--text-muted); overflow-wrap: anywhere; }
 button.cfl-mode { width: 100%; margin: var(--size-2-1) 0; }
+.cfl-presets select { max-width: min(200px, 28vw); text-overflow: ellipsis; }
+.cfl-presets .setting-item-description { overflow-wrap: anywhere; }
+input.cfl-preset-name { width: 100%; margin-bottom: var(--size-4-4); }

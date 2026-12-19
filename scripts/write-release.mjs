@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { zipSync } from "fflate";
 
 export async function writeRelease(distribution, { id, version }, files) {
-  const archiveName = `${id}-v${version}.zip`;
+  const archiveName = `DewCanvas-v${version}.zip`;
   const entries = Object.entries(files);
   const archive = zipSync(
     Object.fromEntries(entries.map(([name, contents]) => [`${id}/${name}`, contents])),

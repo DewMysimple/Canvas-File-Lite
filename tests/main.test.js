@@ -6,29 +6,30 @@ const path = require("node:path");
 
 // Minimal Canvas contract. Integration on the real desktop build is also required.
 const ctx = {
-  module: {}, console, queueMicrotask,
+  module: {}, console, crypto, queueMicrotask,
   setTimeout: (...args) => setTimeout(...args),
   clearTimeout: timer => clearTimeout(timer),
   require(name) {
+    if (name === "fs" || name === "path") return require(name);
     assert.equal(name, "obsidian");
-    return { Plugin: class {}, Notice: class {}, Modal: class {}, PluginSettingTab: class {} };
+    return { Plugin: class {}, Notice: class {}, Modal: class {}, SuggestModal: class {}, PluginSettingTab: class {} };
   }
 };
 // Bundle the working tree so tests catch changes before dist is regenerated.
 const { outputFiles } = buildSync({
   absWorkingDir: path.join(__dirname, ".."),
-  entryPoints: ["src/main.ts"], bundle: true, external: ["obsidian"],
+  entryPoints: ["src/main.ts"], bundle: true, external: ["obsidian", "electron", "fs", "path"],
   format: "cjs", target: "es2020", write: false,
 });
 vm.runInNewContext(outputFiles[0].text, ctx);
 const Plugin = ctx.module.exports;
-function loadModule(entry) {
+function loadModule(entry, overrides = {}) {
   const bundle = buildSync({
     absWorkingDir: path.join(__dirname, ".."),
-    entryPoints: [entry], bundle: true, external: ["obsidian"],
+    entryPoints: [entry], bundle: true, external: ["obsidian", "electron", "fs", "path"],
     format: "cjs", target: "es2020", write: false,
   });
-  const core = { ...ctx, module: {} };
+  const core = { ...ctx, ...overrides, module: {} };
   vm.runInNewContext(bundle.outputFiles[0].text, core);
   return core.module.exports;
 }
@@ -437,4 +438,178 @@ test("invalid configuration is bounded and preset commands persist in order",asy
   assert.equal(calls.saved.click,"select");
   assert.equal(calls.saved.icon,true);
   assert.deepEqual(Object.entries(calls.saved.cards),Object.entries(cards));
+});
+
+test("1.1 settings and shortcuts survive upgrade, new options have safe defaults", async () => {
+  const before={click:"open",labelClick:"select",target:"current",cards:{'["Board.canvas","n"]':"summary"}};
+  const {plugin,commands,calls}=await setup(before);
+  const p=plugin.prefs;
+  assert.equal(p.click,"open");
+  assert.equal(p.labelClick,"select");
+  assert.equal(p.createAction,"open");
+  assert.equal(p.createTarget,"tab");
+  assert.equal(p.createLocation,"native");
+  assert.equal(p.shiftAction,"text");
+  assert.equal(calls.saved,undefined);
+  plugin.change({createAction:"only",createWidth:-12,createHeight:8000,createFolder:"course"});
+  commands["preset-fast"].callback();
+  await plugin.saving;
+  assert.equal(p.activePreset,"fast");
+  assert.equal(p.createAction,"only");
+  assert.equal(p.createWidth,100);
+  assert.equal(p.createHeight,2000);
+  assert.equal(p.createFolder,"course");
+  assert.deepEqual(Object.entries(p.cards),Object.entries(before.cards));
+});
+
+test("two vaults share templates but not live settings or card overrides, reject stale updates", t => {
+  const {PresetLibrary,snapshot,fromJSON,toJSON}=loadModule("src/presets.ts");
+  const {preferences}=loadModule("src/options.ts");
+  const fs=require("fs"),dir=fs.mkdtempSync(path.join(require("os").tmpdir(),"dewcanvas-share-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const a=new PresetLibrary(dir),b=new PresetLibrary(dir);
+  const ca={'["Board.canvas","a"]':"always"},cb={'["Board.canvas","b"]':"title"};
+  const x=preferences({click:"open",cards:ca,activePreset:"fast",createFolder:"书",createAction:"edit"});
+  const y=preferences({cards:cb});
+  const added=a.save(undefined,{name:" 日常 ",values:snapshot(x)});
+  assert.equal(added.name,"日常");
+  assert.equal(y.click,"select");
+  const remote=b.read()[0];
+  const serialized=toJSON(remote);
+  assert.equal(serialized.includes("activePreset"),false);
+  assert.equal(serialized.includes("cards"),false);
+  assert.equal(serialized.includes("Board.canvas"),false);
+  Object.assign(y,remote.values,{activePreset:remote.id});
+  assert.equal(y.click,"open");
+  assert.equal(y.createFolder,"书");
+  assert.deepEqual(Object.entries(y.cards),Object.entries(cb));
+  const next=a.save(added,{name:"刷题",values:{...added.values,click:"select"}});
+  assert.equal(y.click,"open");
+  assert.equal(b.read()[0].values.click,"select");
+  assert.throws(()=>b.save(remote),/其他仓库/);
+  assert.throws(()=>b.save(undefined,{name:"刷题",values:remote.values}),/同名/);
+  assert.throws(()=>b.save(undefined,{name:"默认",values:remote.values}),/同名/);
+  const copy=b.save(undefined,fromJSON(serialized));
+  assert.notEqual(copy.id,remote.id);
+  assert.deepEqual(copy.values,remote.values);
+  a.save(next);
+  assert.equal(b.read().length,1);
+  assert.equal(b.read()[0].id,copy.id);
+  assert.throws(()=>fromJSON("{}"),/JSON/);
+  assert.throws(()=>fromJSON(serialized.replace('"edit"','"bogus"')),/无效/);
+  const file=path.join(dir,"dewcanvas-presets.json");
+  fs.writeFileSync(file,"broken");
+  assert.throws(()=>a.save(undefined,fromJSON(serialized)));
+  assert.equal(fs.readFileSync(file,"utf8"),"broken");
+});
+
+function creationFixture(patch={}) {
+  const {installCreation}=loadModule("src/creation.ts");
+  const {preferences}=loadModule("src/options.ts");
+  const prefs=preferences({createAction:"only",...patch});
+  const wrapperEl=new EventTarget(),notes=[],cards=[],opens=[];
+  const folder={path:"course"},root={path:"/"};
+  const app={
+    vault:{getRoot:()=>root,getFolderByPath:p=>p==="course"?folder:null},
+    fileManager:{getNewFileParent:path=>({path:"native/"+path}),async createNewMarkdownFile(parent){
+      const file={parent};notes.push(file);return file;
+    }},
+    workspace:{getLeaf(...where){return {openFile:f=>opens.push({where,f})}}}
+  };
+  const board={wrapperEl,view:{app,file:{path:"book/A.canvas",parent:{path:"book"}}},
+    config:{defaultFileNodeDimensions:{width:420,height:350}},
+    posFromEvt:e=>({x:e.clientX*2,y:e.clientY*2}),
+    createFileNode(data){const n={...data,render(){},startEditing(){this.edit=true}};cards.push(n);return n;}
+  };
+  let active=true;
+  const stop=installCreation(board,prefs,()=>active);
+  function fire(options={}) {
+    return wrapperEl.dispatchEvent(Object.assign(new Event("dblclick",{cancelable:true}),{button:0,clientX:11,clientY:36},options));
+  }
+  return {app,board,prefs,notes,cards,opens,fire,stop,disable:()=>{active=false}};
+}
+
+test("double-click respects blank target, read-only, drag, modifiers, Shift text, exclusions and cleanup",async()=>{
+  const x=creationFixture();
+  for(const opt of [{button:1},{ctrlKey:true},{metaKey:true},{altKey:true},{shiftKey:true}]) assert.equal(x.fire(opt),true);
+  x.board.readonly=true;assert.equal(x.fire(),true);
+  x.board.readonly=false;x.board.isDragging=true;assert.equal(x.fire(),true);
+  x.board.isDragging=false;x.prefs.createEnabled=false;assert.equal(x.fire(),true);
+  x.prefs.createEnabled=true;x.prefs.shiftAction="none";assert.equal(x.fire({shiftKey:true}),false);
+  x.disable();assert.equal(x.fire(),true);
+  x.stop();
+  const y=creationFixture();y.stop();assert.equal(y.fire(),true);
+  await tick();assert.equal(y.notes.length+x.notes.length,0);
+});
+
+test("a double-click inside a card or control must not create files",async()=>{
+  const {installCreation}=loadModule("src/creation.ts");
+  const x=creationFixture();
+  let double;
+  const el={addEventListener:(_,fn)=>{double=fn},removeEventListener(){}};
+  x.board.wrapperEl=el;
+  installCreation(x.board,x.prefs,()=>true);
+  double({target:{parentElement:el},button:0});
+  await tick();
+  assert.equal(x.notes.length,0);
+});
+
+test("JSON export and import through the desktop file dialog contract, including cancel",async t=>{
+  const fs=require("fs"),dir=fs.mkdtempSync(path.join(require("os").tmpdir(),"dewcanvas-json-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let filename;
+  const dialog={
+    async showSaveDialog({defaultPath}) {
+      filename=path.join(dir,defaultPath);
+      return {filePath:filename};
+    },
+    async showOpenDialog(){return {filePaths:filename?[filename]:[]}}
+  };
+  const api=loadModule("src/presets.ts",{
+    require:n=>n==="electron"?{remote:{dialog}}:ctx.require(n)
+  });
+  assert.equal(await api.importPreset(),undefined);
+  const values=api.snapshot({click:"edit",createAction:"only",cards:{'["private","id"]':"summary"}});
+  await api.exportPreset({id:"user-01",name:"阅读/白板",values});
+  assert.equal(path.basename(filename),"DewCanvas-阅读_白板.json");
+  const imported=await api.importPreset();
+  assert.deepEqual(imported.values,values);
+  assert.equal(imported.name,"阅读/白板");
+  assert.equal(fs.readFileSync(filename,"utf8").includes("private"),false);
+});
+
+test("native untitled name, pointer location, independent actions and dimensions", async()=>{
+  const x=creationFixture({click:"edit"});
+  assert.equal(x.fire(),false);
+  x.fire();await tick();
+  assert.equal(x.notes.length,1);
+  assert.equal(x.notes[0].parent.path,"native/book/A.canvas");
+  assert.equal(x.cards[0].edit,undefined);
+  assert.equal(x.cards[0].pos.x,22);
+  assert.equal(x.cards[0].pos.y,72);
+  assert.equal(x.cards[0].size,undefined);
+  Object.assign(x.prefs,{createLocation:"board",customWidth:true,createWidth:500,shiftAction:"edit"});
+  x.fire({shiftKey:true});await tick();
+  assert.equal(x.notes[1].parent.path,"book");
+  assert.equal(x.cards[1].edit,true);
+  assert.equal(x.cards[1].size.height,350);
+  assert.equal(x.cards[1].size.width,500);
+  Object.assign(x.prefs,{createLocation:"folder",createFolder:"course",createAction:"open"});
+  for(const target of ["current","tab","split","window"]){x.prefs.createTarget=target;x.fire();await tick()}
+  assert.equal(x.notes[2].parent.path,"course");
+  assert.deepEqual(x.opens.map(o=>o.where),[[false],["tab"],["split","vertical"],["window"]]);
+});
+
+test("invalid destinations, closed boards and stale file creations never add a card to another canvas",async()=>{
+  const x=creationFixture({createLocation:"folder"});
+  for(const folder of ["","..","../other","/absolute","C:/other","missing"]){
+    x.prefs.createFolder=folder;x.fire();await tick();
+  }
+  assert.equal(x.notes.length,0);
+  x.prefs.createFolder="/";
+  x.fire();x.board.view.file={path:"book/B.canvas"};await tick();
+  assert.equal(x.notes[0].parent.path,"/");
+  x.fire();x.stop();await tick();
+  assert.equal(x.notes.length,2);
+  assert.equal(x.cards.length,0);
 });

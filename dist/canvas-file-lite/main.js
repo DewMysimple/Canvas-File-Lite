@@ -1,7 +1,7 @@
 "use strict";
 
 // src/main.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/canvas.ts
 function isFileNode(node) {
@@ -111,6 +111,15 @@ var actions = { select: "\u4EC5\u9009\u4E2D", open: "\u8DF3\u8F6C\u6587\u4EF6", 
 var doubles = { none: "\u65E0\u64CD\u4F5C", open: actions.open, edit: actions.edit, preview: actions.preview };
 var labels = { open: actions.open, edit: actions.edit, select: actions.select };
 var targets = { current: "\u5F53\u524D\u6807\u7B7E\u9875", tab: "\u65B0\u6807\u7B7E\u9875", split: "\u5DE6\u53F3\u5206\u5C4F", window: "\u65B0\u7A97\u53E3" };
+var locations = { native: "\u8DDF\u968F Obsidian", folder: "\u6307\u5B9A\u6587\u4EF6\u5939", board: "\u767D\u677F\u6240\u5728\u6587\u4EF6\u5939" };
+var afterCreate = { edit: "\u5728\u5361\u7247\u5185\u7F16\u8F91", open: "\u6253\u5F00\u6587\u4EF6", only: "\u4EC5\u521B\u5EFA\u5361\u7247" };
+var shiftActions = {
+  text: "\u521B\u5EFA\u539F\u751F\u6587\u672C\u5361\u7247",
+  edit: "\u65B0\u5EFA\u5E76\u5728\u5361\u7247\u5185\u7F16\u8F91",
+  open: "\u65B0\u5EFA\u5E76\u6253\u5F00\u6587\u4EF6",
+  only: "\u4EC5\u521B\u5EFA\u6587\u4EF6\u5361\u7247",
+  none: "\u65E0\u64CD\u4F5C"
+};
 var alignments = { left: "\u5DE6\u5BF9\u9F50", center: "\u5C45\u4E2D", right: "\u53F3\u5BF9\u9F50" };
 var colors = { theme: "\u8DDF\u968F\u4E3B\u9898", card: "\u8DDF\u968F\u5361\u7247", custom: "\u81EA\u5B9A\u4E49" };
 var kinds = { markdown: "Markdown", image: "\u56FE\u7247", pdf: "PDF", other: "\u5176\u4ED6\u9644\u4EF6" };
@@ -148,7 +157,18 @@ var defaults = {
   stats: false,
   folders: "",
   excluded: "",
-  cards: {}
+  cards: {},
+  activePreset: "",
+  createEnabled: true,
+  createLocation: "native",
+  createFolder: "",
+  createAction: "open",
+  createTarget: "tab",
+  shiftAction: "text",
+  customWidth: false,
+  customHeight: false,
+  createWidth: 400,
+  createHeight: 200
 };
 var ranges = {
   hoverDelay: [100, 2e3, 50],
@@ -157,7 +177,9 @@ var ranges = {
   fontSize: [10, 72, 1],
   limit: [0, 100, 1],
   releaseDelay: [0, 5e3, 50],
-  resumeDelay: [0, 2e3, 50]
+  resumeDelay: [0, 2e3, 50],
+  createWidth: [100, 2e3, 10],
+  createHeight: [60, 2e3, 10]
 };
 var choices = {
   click: actions,
@@ -169,7 +191,11 @@ var choices = {
   markdown: modes,
   image: modes,
   pdf: modes,
-  other: modes
+  other: modes,
+  createLocation: locations,
+  createAction: afterCreate,
+  createTarget: targets,
+  shiftAction: shiftActions
 };
 var has = (object, value) => Object.prototype.hasOwnProperty.call(object, value);
 function preferences(raw) {
@@ -183,7 +209,7 @@ function preferences(raw) {
       const [min, max] = ranges[key];
       Object.assign(prefs, { [key]: Math.max(min, Math.min(max, Math.round(value))) });
     } else if (typeof value === "string") {
-      if (key === "excluded" || key === "folders" || key === "customColor" && /^#[a-f0-9]{6}$/i.test(value) || has(choices, key) && has(choices[key], value)) {
+      if (key === "excluded" || key === "folders" || key === "activePreset" || key === "createFolder" || key === "customColor" && /^#[a-f0-9]{6}$/i.test(value) || has(choices, key) && has(choices[key], value)) {
         Object.assign(prefs, { [key]: value });
       }
     } else if (key === "cards" && value && typeof value === "object") {
@@ -206,6 +232,7 @@ function preset(key) {
   const native = key === "native";
   return {
     ...behavior,
+    activePreset: key,
     labelClick: "open",
     doubleClick: "edit",
     offscreen: !native,
@@ -565,7 +592,7 @@ var Card = class {
       nativeStart.call(n);
     } catch (error) {
       if (this.pending === ticket && !n.destroyed) {
-        console.error("Canvas File Lite", error);
+        console.error("DewCanvas", error);
         new import_obsidian2.Notice("\u65E0\u6CD5\u6253\u5F00\u767D\u677F\u7B14\u8BB0\uFF0C\u8BF7\u5728\u6807\u7B7E\u9875\u4E2D\u6253\u5F00\u6587\u4EF6\u3002");
       }
     } finally {
@@ -595,8 +622,242 @@ var Card = class {
 };
 
 // src/settings.ts
+var import_obsidian4 = require("obsidian");
+
+// src/preset-ui.ts
 var import_obsidian3 = require("obsidian");
-var CardModeModal = class extends import_obsidian3.Modal {
+
+// src/presets.ts
+function snapshot(prefs) {
+  const { cards, activePreset, ...values } = preferences(prefs);
+  return values;
+}
+function validName(raw, list, except) {
+  const name = raw.trim();
+  if (!name || name.length > 64 || /[\x00-\x1f]/.test(name)) throw Error("\u8BF7\u8F93\u5165 1 \u5230 64 \u4E2A\u5B57\u7B26\u7684\u9884\u8BBE\u540D\u3002");
+  if (Object.values(presets).some((p) => p.name === name) || list.some((p) => p.id !== except && p.name.toLowerCase() === name.toLowerCase())) {
+    throw Error("\u5DF2\u6709\u540C\u540D\u9884\u8BBE\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u5B57\u3002");
+  }
+  return name;
+}
+function decodePreset(raw) {
+  const data = raw;
+  const values = data?.values;
+  if (!values || typeof data?.name !== "string" || typeof values !== "object" || Array.isArray(values) || !Object.hasOwn(values, "markdown")) throw Error("\u9884\u8BBE\u5185\u5BB9\u65E0\u6548\u3002");
+  const result = snapshot(preferences(values));
+  for (const key of Object.keys(result)) {
+    if (Object.hasOwn(values, key) && values[key] !== result[key]) throw Error("\u65E0\u6548\u7684\u9884\u8BBE\u9009\u9879 " + key);
+  }
+  return { name: validName(data.name, []), values: result };
+}
+function fromJSON(text) {
+  const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+  if (raw?.format !== "dewcanvas/1") throw Error("\u8BF7\u9009\u62E9 DewCanvas \u5BFC\u51FA\u7684 JSON \u9884\u8BBE\u3002");
+  return decodePreset(raw);
+}
+function toJSON({ name, values }) {
+  return JSON.stringify({ format: "dewcanvas/1", name, values }, null, 2);
+}
+var desktop = () => require("electron").remote;
+var fs = () => require("fs");
+var filters = [{ name: "DewCanvas", extensions: ["json"] }];
+async function importPreset() {
+  const { filePaths } = await desktop().dialog.showOpenDialog({ filters, properties: ["openFile"] });
+  const file = filePaths[0];
+  if (!file) return;
+  if (fs().statSync(file).size > 1024 * 1024) throw Error("\u9884\u8BBE\u6587\u4EF6\u8FC7\u5927\u3002");
+  return fromJSON(await fs().promises.readFile(file, "utf8"));
+}
+async function exportPreset(item) {
+  const safeName = item.name.replace(/[\\/<>:"|?*]/g, "_");
+  const { filePath } = await desktop().dialog.showSaveDialog({ filters, defaultPath: "DewCanvas-" + safeName + ".json" });
+  if (filePath) await fs().promises.writeFile(filePath, toJSON(item), "utf8");
+}
+var PresetLibrary = class {
+  constructor(directory = desktop().app.getPath("userData")) {
+    this.file = require("path").join(directory, "dewcanvas-presets.json");
+  }
+  read() {
+    const io = fs();
+    if (!io.existsSync(this.file)) return [];
+    const data = JSON.parse(io.readFileSync(this.file, "utf8"));
+    if (!Array.isArray(data)) throw Error("\u5171\u4EAB\u9884\u8BBE\u6587\u4EF6\u65E0\u6548\u3002");
+    const list = [];
+    for (const row of data) {
+      const { name, values } = decodePreset(row);
+      if (typeof row.id !== "string" || !/^user-[a-f0-9-]+$/.test(row.id) || list.some((p) => p.id === row.id)) throw Error("\u5171\u4EAB\u9884\u8BBE\u7F16\u53F7\u65E0\u6548\u3002");
+      list.push({ id: row.id, name: validName(name, list), values });
+    }
+    return list;
+  }
+  // The exclusive staging file serializes writers. Recheck the specific
+  // preset under the lock so another window's changes cannot be overwritten.
+  save(previous, replacement) {
+    const io = fs(), temp = this.file + ".tmp";
+    const fd = io.openSync(temp, "wx", 384);
+    let closed = false;
+    try {
+      const list = this.read();
+      const index = previous ? list.findIndex((p) => p.id === previous.id) : list.length;
+      if (previous && (index < 0 || JSON.stringify(previous) !== JSON.stringify(list[index]))) {
+        throw Error("\u5176\u4ED6\u4ED3\u5E93\u5DF2\u4FEE\u6539\u6B64\u9884\u8BBE\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
+      }
+      let item;
+      if (replacement) {
+        const { name, values } = decodePreset(replacement);
+        item = { id: previous?.id ?? "user-" + crypto.randomUUID(), name: validName(name, list, previous?.id), values };
+        list[index] = item;
+      } else if (previous) list.splice(index, 1);
+      io.writeFileSync(fd, JSON.stringify(list, null, 2));
+      io.fsyncSync(fd);
+      io.closeSync(fd);
+      closed = true;
+      io.renameSync(temp, this.file);
+      return item;
+    } catch (e) {
+      if (!closed) io.closeSync(fd);
+      io.unlinkSync(temp);
+      throw e;
+    }
+  }
+};
+
+// src/preset-ui.ts
+function report(error) {
+  console.error("DewCanvas", error);
+  new import_obsidian3.Notice("DewCanvas \xB7 " + (error instanceof Error ? error.message : "\u65E0\u6CD5\u8BFB\u5199\u5171\u4EAB\u9884\u8BBE\u3002"));
+}
+function ask(app, title, value, apply) {
+  const modal = new import_obsidian3.Modal(app);
+  modal.setTitle(title);
+  const input = modal.contentEl.createEl("input", { cls: "cfl-preset-name", attr: {
+    type: "text",
+    maxlength: "64",
+    placeholder: "\u9884\u8BBE\u540D\u79F0",
+    "aria-label": "\u9884\u8BBE\u540D\u79F0"
+  } });
+  input.value = value;
+  const submit = () => {
+    try {
+      apply(input.value);
+      modal.close();
+    } catch (error) {
+      report(error);
+      input.focus();
+    }
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+  new import_obsidian3.Setting(modal.contentEl).addButton((b) => b.setButtonText("\u53D6\u6D88").onClick(() => modal.close())).addButton((b) => b.setButtonText("\u4FDD\u5B58").setCta().onClick(submit));
+  modal.open();
+  input.focus();
+  input.select();
+}
+function presetControls(app, row, values, apply, refresh) {
+  let list = [];
+  const current = () => list.find((p) => p.id === values.activePreset);
+  const builtIn = () => Object.entries(presets).find(([id]) => id === values.activePreset);
+  const describe = () => {
+    const active = current(), base = builtIn();
+    if (active) {
+      const same = JSON.stringify(active.values) === JSON.stringify(snapshot(values));
+      row.setDesc("\u5F53\u524D\u9884\u8BBE \xB7 " + active.name + (same ? "" : "\uFF08\u4E0E\u5171\u4EAB\u7248\u672C\u4E0D\u540C\uFF09"));
+    } else if (base) row.setDesc("\u4E0A\u6B21\u5E94\u7528 \xB7 " + base[1].name + "\uFF08\u5185\u7F6E\uFF09");
+    else row.setDesc("\u81EA\u5B9A\u4E49\u9884\u8BBE\u5728\u672C\u673A\u5404\u4ED3\u5E93\u5171\u4EAB\uFF0C\u5355\u5361\u8BBE\u7F6E\u4EC5\u4FDD\u5B58\u5728\u5F53\u524D\u4ED3\u5E93\u3002");
+  };
+  row.settingEl.addClass("cfl-presets");
+  row.addDropdown((d) => {
+    const select = d.selectEl;
+    const update = () => {
+      try {
+        list = new PresetLibrary().read();
+      } catch (error) {
+        report(error);
+      }
+      select.empty();
+      d.addOption("", "\u5E94\u7528\u9884\u8BBE\u2026");
+      for (const [id, item] of Object.entries(presets)) d.addOption(id, item.name);
+      if (list.length) {
+        const group = select.createEl("optgroup", { attr: { label: "\u6211\u7684\u9884\u8BBE" } });
+        for (const item of list) group.createEl("option", { text: item.name, value: item.id });
+      }
+      d.setValue("");
+      describe();
+    };
+    update();
+    select.onpointerdown = update;
+    select.onfocus = update;
+    d.onChange((id) => {
+      const item = list.find((p) => p.id === id);
+      if (item) apply({ ...item.values, activePreset: id });
+      else if (Object.hasOwn(presets, id)) apply(preset(id));
+    });
+  });
+  row.addExtraButton((b) => b.setIcon("ellipsis").setTooltip("\u7BA1\u7406\u9884\u8BBE").onClick(() => {
+    const active = current();
+    const saved = active ?? { name: builtIn()?.[1].name ?? "\u5F53\u524D\u8BBE\u7F6E", id: "", values: snapshot(values) };
+    const menu = new import_obsidian3.Menu();
+    const action = (label, icon, handler, disabled = false) => menu.addItem((i) => i.setTitle(label).setIcon(icon).setDisabled(disabled).onClick(async () => {
+      try {
+        await handler();
+      } catch (error) {
+        report(error);
+        refresh();
+      }
+    }));
+    const saveAs = (title, name, data, select = false) => ask(app, title, name, (value) => {
+      const item = new PresetLibrary().save(void 0, { name: value, values: data });
+      if (select && item) apply({ activePreset: item.id });
+      else refresh();
+    });
+    const confirm = (remove) => {
+      if (!active) return;
+      const dialog = new import_obsidian3.Modal(app);
+      const verb = remove ? "\u5220\u9664" : "\u66F4\u65B0";
+      dialog.setTitle(verb + "\u5171\u4EAB\u9884\u8BBE\u300C" + active.name + "\u300D\uFF1F");
+      dialog.contentEl.createEl("p", { text: (remove ? "\u6240\u6709\u4ED3\u5E93\u90FD\u4F1A\u79FB\u9664\u6B64\u9884\u8BBE\u3002" : "\u5C06\u5F53\u524D\u8BBE\u7F6E\u4FDD\u5B58\u5230\u6B64\u9884\u8BBE\u3002") + "\u5404\u4ED3\u5E93\u6B63\u5728\u4F7F\u7528\u7684\u914D\u7F6E\u548C\u5355\u5361\u8BBE\u7F6E\u4FDD\u6301\u4E0D\u53D8\u3002" });
+      new import_obsidian3.Setting(dialog.contentEl).addButton((c) => c.setButtonText("\u53D6\u6D88").onClick(() => dialog.close())).addButton((c) => c.setButtonText(verb).setWarning().onClick(() => {
+        try {
+          new PresetLibrary().save(active, remove ? void 0 : { name: active.name, values: snapshot(values) });
+          if (remove) apply({ activePreset: "" });
+          else refresh();
+        } catch (err) {
+          report(err);
+          refresh();
+        }
+        dialog.close();
+      }));
+      dialog.open();
+    };
+    action("\u4FDD\u5B58\u4E3A\u65B0\u9884\u8BBE", "plus", () => saveAs("\u4FDD\u5B58\u4E3A\u65B0\u9884\u8BBE", "", snapshot(values), true));
+    action("\u66F4\u65B0\u5F53\u524D\u9884\u8BBE", "save", () => confirm(false), !active);
+    menu.addSeparator();
+    action("\u91CD\u547D\u540D\u9884\u8BBE", "pencil", () => {
+      if (active) ask(app, "\u91CD\u547D\u540D\u9884\u8BBE", active.name, (name) => {
+        new PresetLibrary().save(active, { name, values: active.values });
+        refresh();
+      });
+    }, !active);
+    action("\u590D\u5236\u9884\u8BBE", "copy", () => saveAs("\u590D\u5236\u9884\u8BBE", saved.name + " \u526F\u672C", saved.values));
+    action("\u5220\u9664\u9884\u8BBE", "trash", () => confirm(true), !active);
+    menu.addSeparator();
+    action("\u5BFC\u5165\u9884\u8BBE", "upload", async () => {
+      const data = await importPreset();
+      if (data) saveAs("\u5BFC\u5165\u9884\u8BBE", data.name, data.values);
+    });
+    action("\u5BFC\u51FA\u9884\u8BBE", "download", () => exportPreset(saved));
+    const rect = b.extraSettingsEl.getBoundingClientRect();
+    menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 }, row.settingEl.ownerDocument);
+  }));
+  return describe;
+}
+
+// src/settings.ts
+var CardModeModal = class extends import_obsidian4.Modal {
   constructor(app, filename, inherited, current, apply) {
     super(app);
     this.filename = filename;
@@ -619,8 +880,24 @@ var CardModeModal = class extends import_obsidian3.Modal {
     for (const mode of Object.keys(modes)) row(modes[mode], mode);
   }
 };
-var pages = ["\u4EA4\u4E92", "\u663E\u793A", "\u5916\u89C2", "\u6027\u80FD", "\u8303\u56F4"];
-var CardSettingsTab = class extends import_obsidian3.PluginSettingTab {
+var FolderPicker = class extends import_obsidian4.SuggestModal {
+  constructor(app, choose) {
+    super(app);
+    this.choose = choose;
+    this.setPlaceholder("\u641C\u7D22\u4ED3\u5E93\u5185\u7684\u6587\u4EF6\u5939\u2026");
+  }
+  getSuggestions(query) {
+    return this.app.vault.getAllFolders(true).filter((f) => f.path.toLowerCase().includes(query.trim().toLowerCase()));
+  }
+  renderSuggestion(folder, el) {
+    el.setText(folder.path === "/" ? "/\uFF08\u4ED3\u5E93\u6839\u76EE\u5F55\uFF09" : folder.path);
+  }
+  onChooseSuggestion(folder) {
+    this.choose(folder.path);
+  }
+};
+var pages = ["\u4EA4\u4E92", "\u663E\u793A", "\u5916\u89C2", "\u6027\u80FD", "\u8303\u56F4", "\u65B0\u5EFA"];
+var CardSettingsTab = class extends import_obsidian4.PluginSettingTab {
   constructor(plugin, values, change) {
     super(plugin.app, plugin);
     this.values = values;
@@ -633,8 +910,9 @@ var CardSettingsTab = class extends import_obsidian3.PluginSettingTab {
     const patch = (values, refresh = false) => {
       this.change(values);
       if (refresh) this.display();
+      else describe();
     };
-    const row = (name, desc = "") => new import_obsidian3.Setting(root).setName(name).setDesc(desc);
+    const row = (name, desc = "") => new import_obsidian4.Setting(root).setName(name).setDesc(desc);
     const dropdown = (key, name, options, desc = "", refresh = false) => row(name, desc).addDropdown((d) => {
       d.addOptions(options).setValue(String(v[key])).onChange((value) => patch({ [key]: key === "wrap" ? value === "true" : value }, refresh));
     });
@@ -648,14 +926,7 @@ var CardSettingsTab = class extends import_obsidian3.PluginSettingTab {
         patch({ [key]: value });
       }));
     };
-    const presetRow = row("\u5FEB\u901F\u5207\u6362", "\u9884\u8BBE\u8C03\u6574 Markdown \u5361\u7247\u7684\u4EA4\u4E92\u548C\u52A0\u8F7D\u7B56\u7565\uFF0C\u4FDD\u7559\u5916\u89C2\u3001\u8303\u56F4\u53CA\u5355\u5361\u8BBE\u7F6E\u3002");
-    presetRow.addDropdown((d) => {
-      d.addOption("", "\u5E94\u7528\u9884\u8BBE\u2026");
-      for (const [id, item] of Object.entries(presets)) d.addOption(id, item.name);
-      d.setValue("").onChange((key) => {
-        if (key) patch(preset(key), true);
-      });
-    });
+    const describe = presetControls(this.app, row("\u5FEB\u901F\u5207\u6362"), v, (data) => patch(data, true), () => this.display());
     const nav = root.createDiv("cfl-tabs");
     for (const page of pages) {
       const button = nav.createEl("button", { text: page });
@@ -702,6 +973,30 @@ var CardSettingsTab = class extends import_obsidian3.PluginSettingTab {
         if (v.pause) slider("resumeDelay", "\u505C\u6B62\u79FB\u52A8\u540E\u5EF6\u8FDF\u6062\u590D", " \u6BEB\u79D2");
         toggle("stats", "\u663E\u793A\u5B9E\u65F6\u6E32\u67D3\u7EDF\u8BA1", "\u5728\u767D\u677F\u5DE6\u4E0B\u89D2\u663E\u793A\u6587\u4EF6\u5361\u3001\u6B63\u6587\u548C\u7F16\u8F91\u5668\u6570\u91CF\u3002");
         break;
+      case "\u65B0\u5EFA":
+        toggle("createEnabled", "\u53CC\u51FB\u7A7A\u767D\u5904\u65B0\u5EFA\u6587\u4EF6", "\u4F7F\u7528\u539F\u751F\u7684\u672A\u547D\u540D\u7B14\u8BB0\uFF0C\u5173\u95ED\u540E\u6062\u590D\u767D\u677F\u539F\u6709\u64CD\u4F5C\u3002", true);
+        if (!v.createEnabled) break;
+        dropdown(
+          "createLocation",
+          "\u65B0\u5EFA\u6587\u4EF6\u5B58\u653E\u4F4D\u7F6E",
+          locations,
+          v.createLocation === "native" ? "\u8DDF\u968F\u300C\u6587\u4EF6\u4E0E\u94FE\u63A5\u300D\u4E2D\u7684\u65B0\u5EFA\u7B14\u8BB0\u5B58\u653E\u4F4D\u7F6E\u3002" : "",
+          true
+        );
+        if (v.createLocation === "folder") {
+          const missing = v.createFolder !== "/" && !this.app.vault.getFolderByPath(v.createFolder);
+          row("\u6307\u5B9A\u6587\u4EF6\u5939", v.createFolder ? v.createFolder + (missing ? "\uFF08\u672A\u627E\u5230\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\uFF09" : "") : "\u8BF7\u5148\u9009\u62E9\u5F53\u524D\u4ED3\u5E93\u4E2D\u7684\u6587\u4EF6\u5939\u3002").addButton((b) => b.setButtonText("\u9009\u62E9\u6587\u4EF6\u5939\u2026").onClick(() => new FolderPicker(this.app, (createFolder) => patch({ createFolder }, true)).open()));
+        }
+        dropdown("createAction", "\u521B\u5EFA\u540E\u7684\u64CD\u4F5C", afterCreate, "\u5DF2\u6709\u5361\u7247\u7684\u5355\u51FB\u548C\u53CC\u51FB\u884C\u4E3A\u4FDD\u6301\u4E0D\u53D8\u3002", true);
+        if (v.createAction === "open" || v.shiftAction === "open") {
+          dropdown("createTarget", "\u6253\u5F00\u6587\u4EF6\u7684\u4F4D\u7F6E", { ...targets, split: "\u53F3\u4FA7\u5206\u5C4F" });
+        }
+        dropdown("shiftAction", "Shift + \u53CC\u51FB", shiftActions, "", true);
+        toggle("customWidth", "\u81EA\u5B9A\u4E49\u5361\u7247\u5BBD\u5EA6", "\u5173\u95ED\u65F6\u8DDF\u968F\u539F\u751F\u5BBD\u5EA6\u3002", true);
+        if (v.customWidth) slider("createWidth", "\u5361\u7247\u5BBD\u5EA6", " px");
+        toggle("customHeight", "\u81EA\u5B9A\u4E49\u5361\u7247\u9AD8\u5EA6", "\u5173\u95ED\u65F6\u8DDF\u968F\u539F\u751F\u9AD8\u5EA6\u3002", true);
+        if (v.customHeight) slider("createHeight", "\u5361\u7247\u9AD8\u5EA6", " px");
+        break;
       case "\u8303\u56F4":
         for (const key of ["folders", "excluded"]) {
           const folders = key === "folders";
@@ -714,10 +1009,10 @@ var CardSettingsTab = class extends import_obsidian3.PluginSettingTab {
         break;
     }
     row("\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E", "\u91CD\u7F6E\u6240\u6709\u9009\u9879\uFF0C\u5305\u62EC\u5355\u5F20\u5361\u7247\u7684\u8BBE\u7F6E\u3002").addButton((button) => button.setButtonText("\u6062\u590D\u9ED8\u8BA4").onClick(() => {
-      const modal = new import_obsidian3.Modal(this.app);
-      modal.setTitle("\u6062\u590D Canvas File Lite \u9ED8\u8BA4\u8BBE\u7F6E\uFF1F");
-      modal.contentEl.createEl("p", { text: "\u5C06\u6E05\u9664\u81EA\u5B9A\u4E49\u9009\u9879\u548C\u5355\u5361\u8BBE\u7F6E\u3002\u7B14\u8BB0\u53CA\u767D\u677F\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002" });
-      new import_obsidian3.Setting(modal.contentEl).addButton((b) => b.setButtonText("\u53D6\u6D88").onClick(() => modal.close())).addButton((b) => b.setButtonText("\u6062\u590D\u9ED8\u8BA4").setWarning().onClick(() => {
+      const modal = new import_obsidian4.Modal(this.app);
+      modal.setTitle("\u6062\u590D DewCanvas \u9ED8\u8BA4\u8BBE\u7F6E\uFF1F");
+      modal.contentEl.createEl("p", { text: "\u5C06\u91CD\u7F6E\u5F53\u524D\u4ED3\u5E93\u7684\u9009\u9879\u548C\u5355\u5361\u8BBE\u7F6E\u3002\u5171\u4EAB\u9884\u8BBE\u3001\u7B14\u8BB0\u53CA\u767D\u677F\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002" });
+      new import_obsidian4.Setting(modal.contentEl).addButton((b) => b.setButtonText("\u53D6\u6D88").onClick(() => modal.close())).addButton((b) => b.setButtonText("\u6062\u590D\u9ED8\u8BA4").setWarning().onClick(() => {
         modal.close();
         patch({ ...defaults, cards: {} }, true);
       }));
@@ -725,6 +1020,81 @@ var CardSettingsTab = class extends import_obsidian3.PluginSettingTab {
     }));
   }
 };
+
+// src/creation.ts
+var import_obsidian5 = require("obsidian");
+function destination(app, board, p) {
+  if (p.createLocation === "native") return app.fileManager.getNewFileParent(board.path);
+  if (p.createLocation === "board") return board.parent ?? app.vault.getRoot();
+  if (p.createFolder === "/") return app.vault.getRoot();
+  const path = p.createFolder;
+  if (!path || /[\\:]/.test(path) || path.split("/").some((x) => !x || x === "." || x === "..")) return null;
+  return app.vault.getFolderByPath(path);
+}
+function installCreation(canvas, prefs, active) {
+  const el = canvas.wrapperEl;
+  if (!el || !canvas.posFromEvt || !canvas.createFileNode) return () => {
+  };
+  let disposed = false;
+  let creating = false;
+  async function create(event, board, action) {
+    const app = canvas.view.app;
+    const manager = app.fileManager;
+    const folder = destination(app, board, prefs);
+    if (!folder) {
+      new import_obsidian5.Notice("DewCanvas \xB7 \u672A\u627E\u5230\u6307\u5B9A\u6587\u4EF6\u5939\uFF0C\u8BF7\u5728\u300C\u65B0\u5EFA\u300D\u4E2D\u91CD\u65B0\u9009\u62E9\u3002");
+      return;
+    }
+    const pos = canvas.posFromEvt(event);
+    const target = prefs.createTarget;
+    const base = canvas.config?.defaultFileNodeDimensions;
+    const size = prefs.customWidth || prefs.customHeight ? {
+      width: prefs.customWidth ? prefs.createWidth : base?.width ?? 400,
+      height: prefs.customHeight ? prefs.createHeight : base?.height ?? 200
+    } : void 0;
+    const file = await manager.createNewMarkdownFile(folder);
+    if (disposed || !active() || canvas.readonly || canvas.view.file !== board) {
+      new import_obsidian5.Notice("\u767D\u677F\u5DF2\u5207\u6362\u6216\u5173\u95ED\uFF0C\u7B14\u8BB0\u5DF2\u4FDD\u5B58\u5230 " + file.path);
+      return;
+    }
+    try {
+      const node = canvas.createFileNode({ file, pos, position: "center", size });
+      if (action === "edit") {
+        node.attach?.();
+        if (!node.initialized) node.render();
+        await node.startEditing();
+      } else if (action === "open") {
+        const ws = app.workspace;
+        const leaf = target === "split" ? ws.getLeaf("split", "vertical") : ws.getLeaf(target === "current" ? false : target);
+        await leaf.openFile(file, { active: true, state: { mode: "source" } });
+      }
+    } catch (error) {
+      console.error("DewCanvas", error);
+      new import_obsidian5.Notice("\u5DF2\u521B\u5EFA " + file.path + "\uFF0C\u8BF7\u68C0\u67E5\u767D\u677F\u4E0A\u7684\u5361\u7247\u548C\u6253\u5F00\u65B9\u5F0F\u3002");
+    }
+  }
+  const double = (e) => {
+    const board = canvas.view.file;
+    if (e.target !== el || disposed || !active() || !prefs.createEnabled || !board || canvas.readonly || canvas.isDragging || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    const action = e.shiftKey ? prefs.shiftAction : prefs.createAction;
+    if (action === "text") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (creating || action === "none") return;
+    creating = true;
+    void create(e, board, action).catch((error) => {
+      console.error("DewCanvas", error);
+      new import_obsidian5.Notice("DewCanvas \xB7 \u65E0\u6CD5\u65B0\u5EFA\u7B14\u8BB0\uFF0C\u8BF7\u68C0\u67E5\u5B58\u653E\u4F4D\u7F6E\u53CA\u5199\u5165\u6743\u9650\u3002");
+    }).finally(() => {
+      creating = false;
+    });
+  };
+  el.addEventListener("dblclick", double, true);
+  return () => {
+    disposed = true;
+    el.removeEventListener("dblclick", double, true);
+  };
+}
 
 // src/board.ts
 var Board = class {
@@ -744,6 +1114,7 @@ var Board = class {
     this.hasOverrides = false;
     this.moved = false;
     this.scope();
+    this.undo.push(installCreation(canvas, prefs, () => this.enabled && !this.stopped));
     const attach = (node) => {
       if (!this.cards.has(node) && isFileNode(node)) {
         this.cards.set(node, new Card(node, this));
@@ -912,7 +1283,7 @@ var Board = class {
 };
 
 // src/main.ts
-var CanvasFileLite = class extends import_obsidian4.Plugin {
+var DewCanvas = class extends import_obsidian6.Plugin {
   constructor() {
     super(...arguments);
     this.stopped = false;
@@ -922,11 +1293,11 @@ var CanvasFileLite = class extends import_obsidian4.Plugin {
     this.saving = Promise.resolve();
     this.change = (patch) => {
       if (this.stopped) return;
-      const snapshot = preferences({ ...this.prefs, ...patch });
-      Object.assign(this.prefs, snapshot);
-      this.saving = this.saving.then(() => this.saveData(snapshot)).catch((error) => {
-        console.error("Canvas File Lite", error);
-        new import_obsidian4.Notice("Canvas File Lite \u8BBE\u7F6E\u672A\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u4ED3\u5E93\u5199\u5165\u6743\u9650\u3002");
+      const snapshot2 = preferences({ ...this.prefs, ...patch });
+      Object.assign(this.prefs, snapshot2);
+      this.saving = this.saving.then(() => this.saveData(snapshot2)).catch((error) => {
+        console.error("DewCanvas", error);
+        new import_obsidian6.Notice("DewCanvas \u8BBE\u7F6E\u672A\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u4ED3\u5E93\u5199\u5165\u6743\u9650\u3002");
       });
       for (const board of this.boards.values()) board.configureBoard();
     };
@@ -972,7 +1343,7 @@ var CanvasFileLite = class extends import_obsidian4.Plugin {
       checkCallback: (checking) => {
         const canvas = this.app.workspace.activeLeaf?.view?.canvas;
         if (!canvas?.nodes) return false;
-        if (!checking) new import_obsidian4.Notice(statistics(canvas), 7500);
+        if (!checking) new import_obsidian6.Notice(statistics(canvas), 7500);
         return true;
       }
     });
@@ -982,7 +1353,7 @@ var CanvasFileLite = class extends import_obsidian4.Plugin {
         name: "\u5207\u6362\u9884\u8BBE \xB7 " + presets[key].name,
         callback: () => {
           this.change(preset(key));
-          new import_obsidian4.Notice("Canvas File Lite \xB7 " + presets[key].name);
+          new import_obsidian6.Notice("DewCanvas \xB7 " + presets[key].name);
         }
       });
     }
@@ -1002,4 +1373,4 @@ var CanvasFileLite = class extends import_obsidian4.Plugin {
     this.boards.clear();
   }
 };
-module.exports = CanvasFileLite;
+module.exports = DewCanvas;

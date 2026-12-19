@@ -3,6 +3,7 @@ node_modules/
 /dist/.release-*/
 .env
 .env.*
+sync.local.json
 *.log
 __pycache__/
 .DS_Store

@@ -3,6 +3,7 @@ import { isFileNode, type Canvas, type CanvasNode, type FileNode } from "./canva
 import { Card, statistics } from "./card";
 import { inScope, keyFor, kind, type Mode, type Preferences } from "./options";
 import { CardModeModal } from "./settings";
+import { installCreation } from "./creation";
 import { wrap, type Undo } from "./wrap";
 
 export class Board {
@@ -23,6 +24,7 @@ export class Board {
   constructor(readonly canvas: Canvas, readonly prefs: Preferences,
     private readonly change: (patch: Partial<Preferences>) => void, detach: () => void) {
     this.scope();
+    this.undo.push(installCreation(canvas, prefs, () => this.enabled && !this.stopped));
     const attach = (node: CanvasNode) => {
       if (!this.cards.has(node) && isFileNode(node)) {
         this.cards.set(node, new Card(node, this));
