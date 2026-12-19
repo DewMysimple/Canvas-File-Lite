@@ -1,0 +1,9 @@
+{
+  "id": "canvas-file-lite",
+  "name": "Canvas File Lite",
+  "version": "1.0.1",
+  "minAppVersion": "1.15.1",
+  "description": "单击卡片上方的文件名打开笔记。卡片内只显示文件名，双击卡片按需加载编辑器，退出后释放正文视图。",
+  "author": "Local",
+  "isDesktopOnly": true
+}

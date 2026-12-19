@@ -1,0 +1,16 @@
+/* 保留原生文件标签，缩小白板时也能从标签跳转。 */
+.canvas-wrapper .canvas-node.cfl-title > .canvas-node-label {
+  display: block;
+  cursor: pointer;
+}
+.canvas-wrapper .canvas-node.cfl-title > .canvas-node-label:hover {
+  color: var(--text-accent);
+  text-decoration: underline;
+}
+/* 卡片中央仍使用原生占位元素。 */
+.canvas-node.cfl-title > .canvas-node-container > .canvas-node-placeholder {
+  font-size: clamp(16px, calc(var(--canvas-node-width, 400px) * 0.08), 32px);
+  padding: min(6%, 24px);
+  text-wrap: balance;
+  line-height: 1.35;
+}
