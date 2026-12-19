@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
+const { buildSync } = require("esbuild");
 const vm = require("node:vm");
 const path = require("node:path");
 
@@ -12,7 +12,13 @@ const ctx = {
     return { Plugin: class {}, Notice: class {} };
   }
 };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../main.js"), "utf8"), ctx);
+// Bundle the working tree so tests catch changes before dist is regenerated.
+const { outputFiles } = buildSync({
+  absWorkingDir: path.join(__dirname, ".."),
+  entryPoints: ["src/main.ts"], bundle: true, external: ["obsidian"],
+  format: "cjs", target: "es2020", write: false,
+});
+vm.runInNewContext(outputFiles[0].text, ctx);
 const Plugin = ctx.module.exports;
 const classes = { add() {}, toggle() {}, remove() {} };
 
@@ -130,6 +136,19 @@ test("label drag, modifiers, other buttons, card body and attachments retain nat
   n.file.extension = "pdf";
   fire("click");
   assert.equal(opened, 0);
+});
+test("double-clicking a card body loads one editor and leaving it restores the title", async () => {
+  const { add, calls } = setup();
+  const n = add();
+  const fire = mouseEvents(n);
+  n.containerEl = { contains: () => true };
+  assert.equal(fire("dblclick"), false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(n.isEditing, true);
+  assert.equal(calls.embeds, 1);
+  n.blur();
+  assert.equal(n.child.data, "test");
+  assert.equal(calls.unload, 1);
 });
 test("read only and canceled asynchronous edit never start an editor", async () => {
   const { board, add, calls }=setup();
